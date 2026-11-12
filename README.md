@@ -1,0 +1,157 @@
+# DuoStudy — M01
+
+Backend local para un único perfil y creación/listado de asignaturas.
+M01 aceptado expresamente por el usuario el 2026-11-12. Evidencia reproducible
+en [docs/evidence/M01.md](docs/evidence/M01.md).
+La preparación y el stack de M01 fueron aprobados el 2026-11-12.
+No hay interfaz de producto ni funcionalidades de módulos posteriores.
+
+## Preparar el entorno en Windows / PowerShell
+
+Desde la raíz del proyecto:
+
+```powershell
+py -3.12 -m venv backend/.venv
+& .\backend\.venv\Scripts\python.exe --version
+& .\backend\.venv\Scripts\python.exe -m pip install -r .\backend\requirements.lock
+& .\backend\.venv\Scripts\python.exe -m pip check
+```
+
+Entorno comprobado: Windows, Python 3.12.9. No se requiere activar el entorno,
+cambiar la política de PowerShell ni instalar paquetes globalmente.
+`requirements.in` declara las dependencias directas; `requirements.lock`
+fija las versiones directas y transitivas comprobadas en Windows.
+Si el entorno del proyecto ya existe, basta con instalar el archivo de bloqueo.
+
+## Migrar y arrancar
+
+Desde la raíz, abrir una terminal para el servidor:
+
+```powershell
+Set-Location .\backend
+& .\.venv\Scripts\python.exe -m app.migrate
+& .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+La migración crea `%LOCALAPPDATA%\DuoStudy\duostudy.sqlite3` y sus directorios
+si no existen. Se puede repetir sin borrar datos ni duplicar el perfil.
+La aplicación exige la revisión actual y un perfil `id=1`; no migra ni crea
+tablas durante el arranque. Para detener el servidor, pulsar `Ctrl+C`.
+
+La base viva queda fuera de OneDrive. Para usar otra base, antes de migrar
+y arrancar establecer una ruta absoluta en **esa misma terminal**:
+
+```powershell
+$env:DUOSTUDY_DB_PATH = Join-Path $env:TEMP ('DuoStudy-manual-' + [guid]::NewGuid().ToString() + '\duostudy.sqlite3')
+```
+
+Conservar ese valor para comprobar un reinicio sobre la misma base.
+La variable afecta a la migración y al backend; una ruta relativa o vacía
+produce un error. `.env.example` documenta la configuración: la aplicación
+no carga archivos `.env` automáticamente. Sin la variable se usa la ruta
+de `%LOCALAPPDATA%` indicada arriba.
+
+Los materiales personales deben guardarse en `data/`, excluida de Git.
+No hay carga ni gestión de materiales en M01. No se excluyen todos los PDF:
+la exclusión depende de la carpeta, no de la extensión.
+
+## Comprobar la API
+
+En una segunda terminal PowerShell, con el servidor arrancado:
+
+```powershell
+$uri = 'http://127.0.0.1:8000/asignaturas'
+$json = @{ nombre = 'Álgebra' } | ConvertTo-Json -Compress
+$creada = Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($json))
+$creada | ConvertTo-Json
+Invoke-RestMethod -Method Get -Uri $uri | ConvertTo-Json
+```
+
+El POST devuelve un identificador y `nombre: Álgebra`; el listado contiene
+esa asignatura. Cada ejecución del POST añade un registro independiente.
+Después de `Ctrl+C` en la primera terminal, ejecutar otra vez el comando de
+Uvicorn y repetir **solo el GET** en la segunda: deben mantenerse el mismo
+identificador y nombre.
+
+Para comprobar un nombre inválido (se espera HTTP 422):
+
+```powershell
+try {
+    Invoke-RestMethod -Method Post -Uri $uri -ContentType 'application/json' -Body '{"nombre":"   "}'
+} catch {
+    [int]$_.Exception.Response.StatusCode
+}
+Invoke-RestMethod -Method Get -Uri $uri | ConvertTo-Json
+```
+
+El listado no cambia por la petición inválida. Documentación de la API:
+[Swagger UI local](http://127.0.0.1:8000/docs) y
+[OpenAPI local](http://127.0.0.1:8000/openapi.json).
+
+Para usar Swagger UI, abrir `/docs`, desplegar `POST /asignaturas`, pulsar
+**Try it out**, escribir `{"nombre":"Álgebra"}` y pulsar **Execute**: se espera
+HTTP 201 con `id` y `nombre`. Después desplegar `GET /asignaturas`, pulsar
+**Try it out** y **Execute** para consultar la lista (HTTP 200).
+Swagger UI descarga sus recursos visuales de una CDN; la API y OpenAPI local
+siguen disponibles sin esos recursos.
+
+## Contrato de M01
+
+| Operación | Petición | Respuesta correcta |
+|---|---|---|
+| `GET /asignaturas` | Sin cuerpo | 200, lista de objetos `id` y `nombre`, ordenada por `id` ascendente; `[]` si está vacía. |
+| `POST /asignaturas` | JSON `{"nombre":"Álgebra"}` | 201, objeto `{"id":1,"nombre":"Álgebra"}`; el identificador lo asigna la base. |
+
+- El nombre es obligatorio y debe ser texto, sin conversión desde números o booleanos.
+- Se eliminan espacios en los extremos, también Unicode; el resultado debe contener al menos un carácter.
+- Se rechaza el carácter nulo `U+0000`, incompatible con las comprobaciones de texto de SQLite.
+- Se conservan acentos, mayúsculas y espacios interiores. No se impone un límite de longitud de producto.
+- No se impone unicidad del nombre: dos POST válidos, incluso iguales, crean dos identificadores distintos.
+- No se admiten campos adicionales, incluido `usuario_id`. El backend asigna siempre el perfil local.
+- JSON mal formado, cuerpo ausente y valores inválidos devuelven 422 con `detail`, sin modificar registros. Cada error incluye `type`, `loc` y `msg`; no se devuelve el dato inválido original, que podría no ser serializable. Esto también cubre Unicode mal formado y números no finitos usados como nombre.
+- Cada creación usa una transacción y solo devuelve 201 después de confirmar la escritura. Un fallo interno de persistencia devuelve 500 y revierte la transacción.
+
+La primera migración crea únicamente `usuarios`, `asignaturas` y la tabla
+técnica `alembic_version`. El perfil tiene `id=1` y nombre `Perfil local`.
+La clave primaria y `CHECK (id = 1)` impiden otro perfil; las claves ajenas
+se activan en cada conexión. No hay alta, edición ni borrado de perfiles.
+
+La configuración transaccional usa el modo de Python 3.12 y activa las
+claves ajenas fuera de una transacción, siguiendo la
+[documentación de SQLite en SQLAlchemy](https://docs.sqlalchemy.org/en/20/dialects/sqlite.html#foreign-key-support).
+Las migraciones comparten una conexión transaccional mediante la
+[API de Alembic](https://alembic.sqlalchemy.org/en/latest/cookbook.html#sharing-a-connection-across-one-or-more-programmatic-migration-commands).
+
+## Pruebas reproducibles
+
+Desde la raíz del proyecto (si ya está en `backend`, omitir `Set-Location`):
+
+```powershell
+Set-Location .\backend
+& .\.venv\Scripts\python.exe -m pytest -q -s
+& .\.venv\Scripts\python.exe -m pip check
+```
+
+Las pruebas configuran rutas temporales, usan datos sintéticos y no tocan
+la base viva. Comprueban migración vacía y repetida, correspondencia entre
+modelo y esquema, creación/listado, perfil único, claves ajenas, rechazo de
+entradas inválidas y reversión ante un fallo SQLite simulado.
+
+La prueba `test_http_persistence_between_two_distinct_processes` ejecuta la
+migración por CLI, arranca un servidor HTTP en un puerto local libre, crea
+una asignatura, espera a que ese proceso termine limpiamente y arranca un
+segundo proceso sobre la misma base. Comprueba igualdad de identificador y
+nombre, un único perfil e integridad SQLite; imprime ambos PID como evidencia.
+
+## Límites de la entrega
+
+M01 se limita al catálogo local sin autenticación; ejecutar solo en loopback.
+No se han comprobado otros sistemas operativos, carga concurrente alta,
+cortes de alimentación ni recuperación de una base dañada.
+Las versiones quedan fijadas; no se garantiza compatibilidad con futuras actualizaciones.
+R1–R14 siguen siendo resúmenes H pendientes de recuperar, con R6 eliminado.
+Los pendientes D01–D12 y las tecnologías posteriores conservan su estado.
+M02 y el resto de módulos requieren autorización independiente tras la revisión.
+
+Estado y evidencia detallados en [la ficha M01](docs/modules/M01.md),
+[contexto](context.md) y [roadmap](roadmap.md).

@@ -56,7 +56,12 @@ se identifican los resúmenes R1–R14 como H (R6 eliminado) y se armoniza
 la persistencia mediante dos procesos distintos. Los materiales personales
 permanecen en `data/`, excluida de Git; no se bloquean extensiones como PDF.
 
-Se ha comprobado identidad Git configurada. Se creará un commit local de
-esta preparación antes de añadir código, sin remotos ni publicación.
-Siguiente paso autorizado: implementar solo la ficha M01 y entregar pruebas.
-La entrega todavía no está validada por el usuario.
+Con identidad Git ya configurada, se creó el commit local `c9e31e3`
+antes de añadir código, sin remotos ni publicación. El commit conserva
+la preparación aprobada, el formato corregido y la ficha autorizada.
+
+Después se implementó y comprobó exclusivamente M01: 26 pruebas correctas,
+`pip check` correcto y comprobación de los comandos PowerShell sobre datos
+temporales. Evidencia y limitaciones en `modules/M01.md` y `../context.md`.
+Siguiente paso: revisión y validación del usuario. La entrega aún no está
+validada; M02 y los módulos posteriores no están iniciados.

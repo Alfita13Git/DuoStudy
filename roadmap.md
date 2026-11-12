@@ -2,7 +2,8 @@
 
 Actualización 2026-11-12: preparación validada por el usuario. Implementación
 autorizada exclusivamente para M01 con Python 3.12, FastAPI, SQLite,
-SQLAlchemy, Alembic y pytest. M01 en curso; M02–M45 pendientes y no autorizados.
+SQLAlchemy, Alembic y pytest. M01 implementado y comprobado, pendiente de
+validación del usuario; M02–M45 pendientes y no autorizados.
 El resto de tecnologías y propuestas conserva su estado P.
 Evidencia: `docs/preparation.md`. Ficha: `docs/modules/M01.md`.
 
@@ -175,7 +176,7 @@ si solo necesita fechas y cobertura.
 
 ID: M01
 Título: Perfil local y persistencia de asignaturas
-Estado: en curso; autorizado, entrega aún no validada
+Estado: cerrado; aceptado expresamente por el usuario el 2026-11-12
 
 Objetivo:
 crear la primera base persistente del producto.
@@ -215,7 +216,25 @@ Fuera del módulo:
 frontend, IA, temporizador, rachas, protectores, gemas y correo.
 
 Entrega:
-código del módulo, prueba ejecutada y actualización del contexto.
+Código y comandos en `README.md`; ficha y contexto actualizados.
+Resultado ejecutado el 2026-11-12: 26 pruebas correctas en 4,41 s;
+`pip check` sin incompatibilidades. Se verificaron migración vacía/repetida,
+perfil único, API, entradas inválidas, rollback e integridad. La persistencia
+se comprobó por HTTP entre procesos distintos (20908 y 27016), con cierre
+limpio del primero antes del segundo. Comprobación PowerShell adicional
+con migración, Uvicorn, POST/GET y HTTP 422 correctos sobre una base temporal.
+
+Preparación conservada en el commit local `c9e31e3`; entrega sin publicar.
+Limitaciones: Windows/Python 3.12.9, sin pruebas de carga alta, cortes de
+alimentación ni recuperación de corrupción. Siguiente paso: validación del
+usuario de M01; no iniciar M02 ni otros módulos.
+
+Revisión previa a aceptación (2026-11-12): instalación limpia desde el índice Git
+con 26 pruebas originales correctas y pip check correcto. Corregido un HTTP 500
+al serializar ciertos errores de entrada; tres regresiones añadidas y las 23
+pruebas API afectadas correctas. Evidencia detallada en la ficha M01.
+Demostración temporal abierta en http://127.0.0.1:8000/docs.
+Se mantiene pendiente la aceptación funcional; sin commit de implementación.
 
 ## 12. Mantenimiento de contexto
 
@@ -230,3 +249,21 @@ Después de cada paso actualizar:
 Antes de iniciar el siguiente:
 leer la ficha, sus requisitos y los contratos directamente afectados.
 No cargar innecesariamente todos los módulos.
+
+## Validación funcional delegada
+
+Validación funcional delegada al agente (2026-11-12): nueva base temporal,
+POST de Álgebra con HTTP 201 (id=1), GET HTTP 200, nombre en blanco con HTTP
+422 y listado inalterado. Reinicio entre procesos 28688 y 28636 sobre la
+misma base: GET HTTP 200, mismo id/nombre. Sin fallos; ambos procesos cerrados.
+Evidencia en la ficha M01 y en `%TEMP%/DuoStudy-M01-functional-difxvjcs/validation.json`.
+Sin uso de la base personal, cambios de código, commits ni avance a M02.
+La comprobación funcional la realizó el agente; no se atribuye aceptación al usuario.
+
+## Cierre de M01 — aceptación del usuario
+
+El 2026-11-12 el usuario confirma: «Valido M01 con los resultados de las cuatro
+comprobaciones». M01 queda cerrado. Las anotaciones anteriores de aceptación
+pendiente describen el historial previo a esta confirmación.
+Evidencia durable y reproducción: `docs/evidence/M01.md` (desde la raíz).
+El commit de cierre contiene exclusivamente M01 y su documentación.

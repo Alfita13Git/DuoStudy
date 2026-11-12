@@ -1,7 +1,7 @@
 # DuoStudy — Contexto de continuidad
 
 Actualizado: 2026-11-12
-Fase: especificación y preparación del MVP.
+Fase: M01 cerrado y aceptado expresamente por el usuario el 2026-11-12.
 
 ## 1. Usuario y enfoque
 
@@ -26,12 +26,13 @@ En este chat se han realizado:
 - Una propuesta económica calculada.
 - Una propuesta de arquitectura y roadmap.
 
-No se ha escrito código de la aplicación en esta fase.
+En la fase inicial no se había escrito código. Tras la autorización del usuario,
+M01 está implementado y comprobado; evidencia actual en §11.
 El 2026-11-12 se revisó la carpeta: solo contenía los tres documentos,
 sin código ni repositorio Git. Se inicializó Git localmente en `main`.
 
-Los precios, tecnologías y plantillas concretas propuestas
-no deben tratarse como aprobados por el usuario.
+Los precios, plantillas y tecnologías posteriores a M01 siguen siendo propuestas.
+Solo el stack de M01 cuenta con aprobación expresa (véase §5).
 
 ## 3. Lecturas obligatorias para continuar
 
@@ -207,9 +208,9 @@ como propuestas técnicas.
 
 ## 8. Próximo trabajo
 
-Primer módulo:
-persistencia local de perfil y asignaturas, con operaciones de crear
-y consultar, comprobando que sobreviven a un reinicio.
+Siguiente paso: revisión y validación del usuario de la entrega M01.
+El perfil único y la creación/listado persistentes ya se han implementado y
+comprobado. No iniciar M02 ni otros módulos sin una nueva autorización.
 
 No introducir rachas, tienda, IA ni correo en ese primer módulo.
 
@@ -232,7 +233,8 @@ La aprobación posterior autoriza exclusivamente M01; no autoriza publicación.
 
 Preparados `AGENTS.md`, `.gitignore`, `docs/preparation.md` y la ficha
 propuesta `docs/modules/M01.md`. Los tres documentos originales siguen
-en la raíz. No se han instalado dependencias ni creado código funcional.
+en la raíz. Al finalizar aquella preparación todavía no se habían instalado
+dependencias ni creado código funcional; la implementación posterior consta en §11.
 
 Git 2.54.0.windows.1, Python 3.12.9 mediante `python`, Python 3.14.5
 por defecto mediante `py`, Node.js v22.17.1 y npm 11.19.1 disponibles.
@@ -243,7 +245,76 @@ El desajuste de aprobación tecnológica se resolvió el 2026-11-12
 con la autorización expresa del stack de M01, sin aprobar el resto del diseño. Los pendientes de módulos
 posteriores no bloquean el catálogo inicial.
 
-Preparación validada por el usuario el 2026-11-12. M01 autorizado y en curso;
-su entrega deberá ser validada antes de avanzar. M02–M45 no están autorizados.
+Preparación validada por el usuario el 2026-11-12. M01 fue autorizado; su
+entrega implementada sigue pendiente de validación. M02–M45 no están autorizados.
 Los materiales personales se guardan en `data/`, excluida de Git.
-La persistencia se comprobará cerrando un proceso y consultando desde otro.
+La persistencia se ha comprobado cerrando un proceso y consultando desde otro.
+
+## 11. Entrega M01 — 2026-11-12
+
+- Resultado: migración `0001_perfil_asignaturas`, perfil local único y API
+  `POST /asignaturas` / `GET /asignaturas`, sin funciones de módulos posteriores.
+- Stack aprobado instalado en `backend/.venv` con Python 3.12.9; dependencias
+  fijadas en `backend/requirements.lock`. Sin instalaciones globales.
+- Pruebas ejecutadas: `python -m pytest -q -s` desde el entorno del backend,
+  **26 passed in 4.41s**, sin avisos. La prueba HTTP usó procesos distintos
+  (PID 20908 y 27016), con cierre limpio entre ellos y datos persistentes iguales.
+- Migración vacía y repetida, esquema/modelo, perfil único, claves ajenas,
+  validación, rollback ante fallo simulado e integridad SQLite comprobados.
+- `python -m pip check`: `No broken requirements found.`
+- Comprobación adicional en PowerShell: migración por CLI y Uvicorn en loopback,
+  POST/GET de `Álgebra` correctos y entrada en blanco con HTTP 422.
+- Todas las comprobaciones usaron datos sintéticos en directorios temporales.
+  No se creó la base viva ni se movieron materiales personales.
+- Decisiones rutinarias: ruta absoluta configurable con `DUOSTUDY_DB_PATH`,
+  base por defecto fuera de OneDrive, migración explícita, nombres estrictos
+  recortados y sin carácter nulo, sin unicidad por nombre ni campos de cliente
+  para seleccionar perfil. El contrato completo está en `README.md`.
+- Se ajustó el cliente de pruebas a `httpx2` para la versión instalada de
+  Starlette; la advertencia detectada en la primera ejecución quedó resuelta.
+- Punto de control previo al código: commit local `c9e31e3`. La implementación
+  y la documentación de entrega quedan como cambios locales para revisión;
+  no se añadieron remotos ni se publicó nada.
+- Limitaciones: verificado en Windows/Python 3.12.9; no se han probado otros
+  sistemas, carga alta, cortes de alimentación ni recuperación de corrupción.
+  R1–R14 permanecen H (R6 eliminado); D01–D12 no se han resuelto anticipadamente.
+- Siguiente paso: validación del usuario de M01. M02 no iniciado.
+
+## 12. Revisión de entrega y demostración — 2026-11-12
+
+Revisado el índice contra AGENTS.md y los seis criterios de M01. Instalación
+limpia desde los 33 archivos preparados y requirements.lock: pip check correcto,
+26 pruebas originales correctas (4,18 s). No faltan dependencias de ejecución.
+Corregido un fallo que devolvía 500 al serializar errores de Unicode mal formado
+o nombres numéricos no finitos; ahora devuelve 422 sin reproducir datos inválidos.
+Añadidas tres regresiones específicas y ejecutadas las 23 pruebas de API afectadas
+(0,80 s), todas correctas. No se repitieron los seis casos de base/procesos.
+README con rutas relativas portables. Sin credenciales, datos de aplicación,
+materiales ni entornos en Git; se conserva el contexto histórico del usuario.
+
+Demostración abierta: http://127.0.0.1:8000/docs, PID 27028.
+Base de demostración exclusivamente temporal:
+`%TEMP%/DuoStudy-M01-demo-4fd04092-99b7-4ff1-890e-ac44c1abce84/duostudy.sqlite3`.
+El proceso queda en ejecución para revisión manual, con catálogo inicialmente vacío.
+Para detener solo esta demostración en la misma sesión: `Stop-Process -Id 27028`.
+La dirección y PID son evidencia de esta sesión, no configuración permanente.
+M01 continúa pendiente de aceptación funcional. No hay commit de implementación
+ni avance a M02; correcciones preparadas en el índice de Git.
+
+## Validación funcional delegada
+
+Validación funcional delegada al agente (2026-11-12): nueva base temporal,
+POST de Álgebra con HTTP 201 (id=1), GET HTTP 200, nombre en blanco con HTTP
+422 y listado inalterado. Reinicio entre procesos 28688 y 28636 sobre la
+misma base: GET HTTP 200, mismo id/nombre. Sin fallos; ambos procesos cerrados.
+Evidencia en la ficha M01 y en `%TEMP%/DuoStudy-M01-functional-difxvjcs/validation.json`.
+Sin uso de la base personal, cambios de código, commits ni avance a M02.
+La comprobación funcional la realizó el agente; no se atribuye aceptación al usuario.
+
+## Cierre de M01 — aceptación del usuario
+
+El 2026-11-12 el usuario confirma: «Valido M01 con los resultados de las cuatro
+comprobaciones». M01 queda cerrado. Las anotaciones anteriores de aceptación
+pendiente describen el historial previo a esta confirmación.
+Evidencia durable y reproducción: `docs/evidence/M01.md` (desde la raíz).
+El commit de cierre contiene exclusivamente M01 y su documentación.

@@ -1,7 +1,9 @@
 # DuoStudy — Arquitectura y requisitos
 
 Fecha: 2026-11-09
-Estado: especificación inicial consolidada; aplicación pendiente de implementación.
+Estado: especificación consolidada; M01 implementado y comprobado el 2026-11-12,
+aceptado expresamente por el usuario el 2026-11-12. Los módulos posteriores
+se gestionan mediante autorizaciones independientes.
 
 ## 1. Autoridad y estados
 

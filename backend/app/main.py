@@ -1,0 +1,51 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+
+from app.db.config import database_path
+from app.db.connection import make_engine
+from app.db.migrations import MIGRATION_HELP, verify_database
+from app.modules.catalog.api import router
+
+
+async def validation_error_handler(_request: Request, error: RequestValidationError) -> JSONResponse:
+    def safe_text(value: str) -> str:
+        return value.encode("utf-8", errors="backslashreplace").decode("utf-8")
+
+    # Invalid input may itself be impossible to serialize (NaN or lone surrogates).
+    # Report the location and reason without echoing raw input or validator context.
+    detail = [
+        {
+            "type": safe_text(item["type"]),
+            "loc": [safe_text(part) if isinstance(part, str) else part for part in item["loc"]],
+            "msg": safe_text(item["msg"]),
+        }
+        for item in error.errors()
+    ]
+    return JSONResponse(status_code=422, content={"detail": detail})
+
+
+def create_app(db_path: Path | None = None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        path = database_path(db_path)
+        if not path.is_file():
+            raise RuntimeError(f"No existe la base de datos. {MIGRATION_HELP}")
+        engine = make_engine(path)
+        try:
+            verify_database(engine)
+            app.state.engine = engine
+            yield
+        finally:
+            engine.dispose()
+
+    application = FastAPI(title="DuoStudy — M01", version="0.1.0", lifespan=lifespan)
+    application.add_exception_handler(RequestValidationError, validation_error_handler)
+    application.include_router(router)
+    return application
+
+
+app = create_app()

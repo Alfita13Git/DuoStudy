@@ -1,0 +1,25 @@
+import pytest
+from fastapi.testclient import TestClient
+
+from app.db.migrations import upgrade_database
+from app.main import create_app
+
+
+@pytest.fixture(autouse=True)
+def isolated_environment(tmp_path, monkeypatch):
+    # Even accidental default-path usage cannot access the user's live data.
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local_app_data"))
+    monkeypatch.setenv("DUOSTUDY_DB_PATH", str(tmp_path / "datos" / "catalogo.sqlite3"))
+
+
+@pytest.fixture
+def db_path(tmp_path):
+    path = tmp_path / "datos" / "catalogo.sqlite3"
+    upgrade_database(path)
+    return path
+
+
+@pytest.fixture
+def client(db_path):
+    with TestClient(create_app(db_path)) as client:
+        yield client
