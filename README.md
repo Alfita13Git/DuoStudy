@@ -1,10 +1,72 @@
-# DuoStudy — M01
+# DuoStudy — M01 y M02
 
 Backend local para un único perfil y creación/listado de asignaturas.
 M01 aceptado expresamente por el usuario el 2026-11-12. Evidencia reproducible
 en [docs/evidence/M01.md](docs/evidence/M01.md).
 La preparación y el stack de M01 fueron aprobados el 2026-11-12.
-No hay interfaz de producto ni funcionalidades de módulos posteriores.
+M02 añade una pantalla en español para crear, listar y seleccionar asignaturas.
+M02 y su refinamiento visual aceptados por el usuario el 2026-11-15.
+No se han implementado funciones de M03 ni de módulos posteriores.
+
+## Pantalla de asignaturas en Windows / PowerShell
+
+Requisitos comprobados: Node **22.17.1**, npm **11.19.1** y el backend preparado
+según las instrucciones de este documento. `frontend/.node-version` fija la
+versión usada. No se requiere instalar paquetes globalmente.
+
+Para una demostración con **datos temporales**, abrir dos terminales desde
+la raíz del proyecto. Primera terminal:
+
+```powershell
+$env:DUOSTUDY_DB_PATH = Join-Path $env:TEMP ('DuoStudy-M02-' + [guid]::NewGuid().ToString() + '\duostudy.sqlite3')
+Set-Location .\backend
+& .\.venv\Scripts\python.exe -m app.migrate
+& .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
+```
+
+Segunda terminal:
+
+```powershell
+Set-Location .\frontend
+node --version
+npm ci
+$env:DUOSTUDY_API_TARGET = 'http://127.0.0.1:8765'
+npm run dev
+```
+
+Abrir [DuoStudy local](http://127.0.0.1:5173). El formulario crea asignaturas
+mediante la API; pulsar una tarjeta la selecciona. La selección es temporal
+y se restablece al recargar, mientras que las asignaturas siguen en SQLite.
+Los nombres se recortan y no pueden quedar vacíos ni contener un carácter nulo.
+La API conserva la validación definitiva y permite nombres repetidos.
+
+Ante un fallo de conexión se conserva el texto del formulario y el último
+listado conocido. Reintentar la lectura antes de crear otra asignatura. Si
+una escritura pierde la respuesta, comprobar el listado antes de repetirla.
+No se reintentan escrituras automáticamente.
+
+Para comprobar la compilación, desde `frontend`:
+
+```powershell
+npm run build
+npm run preview
+```
+
+La compilación ejecuta TypeScript en modo estricto y Vite. La vista previa
+está en [http://127.0.0.1:4173](http://127.0.0.1:4173) y también necesita el
+backend. `DUOSTUDY_API_TARGET` se establece en la terminal que arranca Vite;
+su valor predeterminado es `http://127.0.0.1:8000`. Se puede configurar en
+`frontend/.env.local` copiando `.env.example`. Los proxies de desarrollo y
+vista previa envían `/api/asignaturas` a `/asignaturas` del backend.
+Un alojamiento estático de `dist/` necesitaría su propio proxy; no se incluye
+publicación ni configuración de producción en M02.
+
+Detener cada servidor con `Ctrl+C`. Conservar `DUOSTUDY_DB_PATH` en la primera
+terminal permite reiniciar sobre la misma base temporal. Para usar después
+la base personal predeterminada, abrir una terminal nueva sin esa variable.
+No iniciar una segunda demostración en los mismos puertos mientras siga activa.
+
+Evidencia y protocolo de navegador: [docs/evidence/M02.md](docs/evidence/M02.md).
 
 ## Preparar el entorno en Windows / PowerShell
 
@@ -151,7 +213,9 @@ cortes de alimentación ni recuperación de una base dañada.
 Las versiones quedan fijadas; no se garantiza compatibilidad con futuras actualizaciones.
 R1–R14 siguen siendo resúmenes H pendientes de recuperar, con R6 eliminado.
 Los pendientes D01–D12 y las tecnologías posteriores conservan su estado.
-M02 y el resto de módulos requieren autorización independiente tras la revisión.
+React, TypeScript y Vite están autorizados exclusivamente para M02. Su entrega
+requiere aceptación antes del commit; M03 y posteriores no están autorizados.
 
 Estado y evidencia detallados en [la ficha M01](docs/modules/M01.md),
+[la ficha M02](docs/modules/M02.md),
 [contexto](context.md) y [roadmap](roadmap.md).

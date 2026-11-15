@@ -6,7 +6,7 @@
 - Las instrucciones más recientes del usuario prevalecen. Conservar las instrucciones existentes al actualizar este archivo.
 - Respetar los estados C (confirmado), H (histórico congelado), P (propuesta) y D (pendiente). No convertir propuestas en decisiones aprobadas ni inventar los textos originales de R1–R14. R6 está eliminado.
 - El agente lleva el desarrollo y las comprobaciones. El usuario valida las decisiones de producto y cada entrega. Resolver decisiones técnicas rutinarias dentro del alcance autorizado y documentarlas; consultar cambios de producto o alcance.
-- Encargo inicial: preparar sin implementar ni publicar. Actualización autorizada el 2026-11-12: preparación aprobada e implementación exclusiva de M01 con Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. El resto de tecnologías conserva su estado P. No avanzar a M02 ni publicar; la entrega de M01 requiere validación del usuario.
+- Encargo inicial: preparar sin implementar ni publicar. Actualización autorizada el 2026-11-12: preparación aprobada e implementación exclusiva de M01 con Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. El resto de tecnologías conserva su estado P. La restricción inicial de no avanzar a M02 quedó sustituida por la autorización posterior: M01 aceptado y cerrado en `5c0f161`; M02 autorizado con React, TypeScript y Vite, retomado el 2026-11-15. Implementar solo pantalla de listado/creación/selección, estados y validación. No publicar, avanzar a M03 ni hacer commit de M02 hasta su aceptación.
 
 ## Entregas por micro-módulos
 
@@ -19,7 +19,7 @@
 
 ## Límites de arquitectura y producto
 
-- Primer alcance: un perfil local y creación/consulta de asignaturas mediante API, persistentes tras reiniciar. Sin frontend, cuentas públicas, IA, temporizador, rachas, tienda ni correo.
+- Alcance de M01 cerrado: un perfil local y creación/consulta de asignaturas mediante API, persistentes tras reiniciar. M01 no incluía frontend, cuentas públicas, IA, temporizador, rachas, tienda ni correo. M02 añade exclusivamente la pantalla de asignaturas autorizada.
 - Backend como responsable de reglas y persistencia; no duplicar el motor de rachas en frontend ni en el servicio de correo.
 - El estudio debe poder funcionar sin IA. No asumir que una suscripción ChatGPT incluye API gratuita o acceso programático a la sesión.
 - Mantener la distinción entre borrador y progreso confirmado; resolver R4 antes de implementar el guardado del estudio.
@@ -34,3 +34,9 @@
 - Las pruebas usarán datos sintéticos y directorios temporales; no sustituir ni borrar datos personales para comprobar funcionalidades.
 - La carpeta de trabajo está bajo OneDrive. En M01 guardar la base viva por defecto en `%LOCALAPPDATA%/DuoStudy`, con ruta configurable para pruebas. Mantener los materiales personales en `data/`, excluida de Git, sin excluir indiscriminadamente extensiones como PDF. Las comprobaciones solo crean datos temporales; no mover materiales personales.
 - No publicar, configurar remotos ni hacer push por iniciativa propia. Conservar cambios del usuario y evitar operaciones destructivas de Git.
+
+## Cierre de M02
+
+M02 y su refinamiento visual aceptados expresamente el 2026-11-15. Las
+restricciones previas de aceptación pendiente quedan cumplidas; se autoriza
+el commit exclusivo de esta entrega y su documentación.

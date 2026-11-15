@@ -1,7 +1,7 @@
 # DuoStudy — Contexto de continuidad
 
-Actualizado: 2026-11-12
-Fase: M01 cerrado y aceptado expresamente por el usuario el 2026-11-12.
+Actualizado: 2026-11-15
+Fase: M01 y M02 cerrados y aceptados.
 
 ## 1. Usuario y enfoque
 
@@ -31,8 +31,8 @@ M01 está implementado y comprobado; evidencia actual en §11.
 El 2026-11-12 se revisó la carpeta: solo contenía los tres documentos,
 sin código ni repositorio Git. Se inicializó Git localmente en `main`.
 
-Los precios, plantillas y tecnologías posteriores a M01 siguen siendo propuestas.
-Solo el stack de M01 cuenta con aprobación expresa (véase §5).
+Los precios, plantillas y tecnologías fuera de los stacks autorizados siguen siendo propuestas.
+Están aprobados el stack de M01 y React/TypeScript/Vite para M02 (véase §5).
 
 ## 3. Lecturas obligatorias para continuar
 
@@ -139,12 +139,13 @@ R1–R14 están congelados, pero falta recuperar su redacción completa.
 - Hace falta comunicar vencimientos y cobertura a un servicio externo.
 - Ese servicio no puede conocer cambios locales sin conexión.
 
-## 5. Arquitectura: aprobación limitada a M01
+## 5. Arquitectura: aprobación limitada a M01 y M02
 
 [C, 2026-11-12] Para M01: Python 3.12, FastAPI, SQLite, SQLAlchemy,
-Alembic y pytest. El resto de esta arquitectura sigue siendo P.
+Alembic y pytest. Autorización posterior: React + TypeScript + Vite para M02.
+El resto de esta arquitectura sigue siendo P.
 
-- React + TypeScript + Vite para la interfaz (P).
+- React + TypeScript + Vite para la pantalla M02 (C).
 - Python + FastAPI para el backend.
 - SQLite para persistencia local.
 - Monolito modular.
@@ -208,11 +209,11 @@ como propuestas técnicas.
 
 ## 8. Próximo trabajo
 
-Siguiente paso: revisión y validación del usuario de la entrega M01.
-El perfil único y la creación/listado persistentes ya se han implementado y
-comprobado. No iniciar M02 ni otros módulos sin una nueva autorización.
+Siguiente paso: aceptación funcional del usuario de la pantalla M02,
+implementada y comprobada según `docs/modules/M02.md`. M01 aceptado y
+conservado en `5c0f161`; no iniciar M03 ni hacer commit de M02 antes de la aceptación.
 
-No introducir rachas, tienda, IA ni correo en ese primer módulo.
+No introducir rachas, tienda, IA ni correo en esta entrega.
 
 ## 9. Protocolo de continuidad
 
@@ -318,3 +319,60 @@ comprobaciones». M01 queda cerrado. Las anotaciones anteriores de aceptación
 pendiente describen el historial previo a esta confirmación.
 Evidencia durable y reproducción: `docs/evidence/M01.md` (desde la raíz).
 El commit de cierre contiene exclusivamente M01 y su documentación.
+
+## Inicio de M02 — 2026-11-15
+
+Se retoma la autorización expresa de M02 tras el cierre de M01. Ficha creada
+antes de programar. React/TypeScript/Vite, API real y pruebas de navegador con
+base temporal. Node 22.17.1 y npm 11.19.1 conservados. Sin publicación.
+
+## Entrega M02 — 2026-11-15
+
+- M01 cerrado en `5c0f161`; su evidencia permanece en `docs/evidence/M01.md`.
+- Pantalla de asignaturas real: creación, listado, selección, validación junto
+  al campo, carga, vacío, errores recuperables y protección de envío en curso.
+- React 19.3.1, TypeScript 5.9.3, Vite 8.3.8; dependencias fijadas y archivo
+  de bloqueo conservado. `npm ci` y compilación final correctos.
+- Verificaciones de navegador con base temporal: creación 201, recarga,
+  selección, espacios inválidos, caída/reinicio real y recuperación, doble
+  clic con un solo POST. Escritorio/móvil sin desbordamiento horizontal.
+- Backend de M01 sin cambios. No se repitieron sus pruebas ya ejecutadas.
+- Decisiones: proxy local de Vite; selección en memoria; refresco obligatorio
+  tras error de lectura o escritura incierta; sin reintentos automáticos de POST.
+- Límites y protocolo reproducible en `docs/evidence/M02.md`; ejecución Windows
+  en `README.md`. No se ha probado en otros navegadores ni implementado M03.
+- Demostración de esta sesión: frontend `http://127.0.0.1:5173` (PID 24452),
+  backend `http://127.0.0.1:8765` (PID 23340), base temporal
+  `%TEMP%/DuoStudy-M02-54bb8716-4ac8-4bc6-9f5f-626d1233f00d/duostudy.sqlite3`.
+  Contiene únicamente Álgebra, Programación e Historia sintéticas. Estos PID
+  son referencias de sesión; verificar el proceso antes de detenerlo más tarde.
+- Siguiente paso: aceptación funcional del usuario de M02. Cambios locales
+  sin commit; no publicar ni avanzar a M03.
+
+## Refinamiento M02 — 2026-11-15
+
+Aplicadas las ocho prioridades de la revisión en vivo: banner según estado,
+acceso móvil al formulario, contraste/tipografía, selección solo en tarjeta
+con anuncio accesible, sin flechas de selección, título Añadir asignatura,
+distribución intermedia en una columna y microinteracciones con movimiento reducido.
+Libro propio conservado, sin bibliotecas nuevas. Ficha actualizada antes del código.
+
+Pruebas con base temporal nueva: creación 201, recarga, selección con Enter y ratón,
+espacios inválidos, doble clic con un solo POST, caída real y recuperación con
+alta posterior correctos. Revisados 320/390/690/768/1440 sin desbordamiento.
+Compilación final correcta; evidencia y reproducción en `docs/evidence/M02.md`.
+No se repitieron las pruebas backend ni instalación porque no cambian.
+
+La demostración anterior de §Entrega M02 fue sustituida por esta sesión:
+frontend `http://127.0.0.1:5173` PID 21000; backend puerto 8765 PID 23684;
+base `%TEMP%/DuoStudy-M02-refinement-12040883-93be-408f-94a6-267a2068e318/duostudy.sqlite3`.
+Contiene Álgebra, Programación e Historia sintéticas. Datos personales intactos.
+M02 pendiente de aceptación, sin commit; siguiente paso: revisión del usuario.
+
+
+## Cierre de M02 — 2026-11-15
+
+El usuario confirma: «Acepto M02 y su refinamiento visual». M02 queda aceptado
+y cerrado con la evidencia reproducible de `docs/evidence/M02.md`. Las notas
+anteriores de aceptación pendiente describen el historial previo. El commit
+de cierre contiene únicamente la pantalla M02 y su documentación.

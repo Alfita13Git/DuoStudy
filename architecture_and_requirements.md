@@ -2,8 +2,9 @@
 
 Fecha: 2026-11-09
 Estado: especificación consolidada; M01 implementado y comprobado el 2026-11-12,
-aceptado expresamente por el usuario el 2026-11-12. Los módulos posteriores
-se gestionan mediante autorizaciones independientes.
+aceptado expresamente por el usuario el 2026-11-12. M02 autorizado, implementado
+y comprobado el 2026-11-15; aceptado con su refinamiento visual. Los módulos
+posteriores se gestionan mediante autorizaciones independientes.
 
 ## 1. Autoridad y estados
 
@@ -497,11 +498,12 @@ No se fijan tiempos de respuesta o disponibilidad que aún no se hayan medido.
 
 Estado general: P. Excepción [C, 2026-11-12]: el usuario aprueba para M01
 Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. Esta aprobación
-no se extiende al frontend, IA, correo ni a los módulos posteriores.
+no aprobó por sí sola frontend, IA ni correo. Autorización posterior [C]:
+React + TypeScript + Vite exclusivamente para M02, retomado el 2026-11-15.
 
 Arquitectura: monolito modular local.
 
-- Frontend: React + TypeScript + Vite.
+- Frontend de M02 [C]: React + TypeScript + Vite.
 
 - Backend de M01 [C]: Python 3.12 + FastAPI.
 

@@ -1,11 +1,10 @@
 # DuoStudy — Roadmap por micro-módulos
 
-Actualización 2026-11-12: preparación validada por el usuario. Implementación
-autorizada exclusivamente para M01 con Python 3.12, FastAPI, SQLite,
-SQLAlchemy, Alembic y pytest. M01 implementado y comprobado, pendiente de
-validación del usuario; M02–M45 pendientes y no autorizados.
-El resto de tecnologías y propuestas conserva su estado P.
-Evidencia: `docs/preparation.md`. Ficha: `docs/modules/M01.md`.
+Actualización 2026-11-15: M01 aceptado y cerrado en `5c0f161`, con evidencia
+reproducible en `docs/evidence/M01.md`. M02 autorizado con React, TypeScript y
+Vite; aceptado y cerrado junto con su refinamiento visual el 2026-11-15.
+Ficha `docs/modules/M02.md` y evidencia reproducible `docs/evidence/M02.md`.
+M03–M45 pendientes y no autorizados. M02 no se confirmará en Git hasta su aceptación.
 
 ## 1. Forma de trabajo
 
@@ -267,3 +266,32 @@ comprobaciones». M01 queda cerrado. Las anotaciones anteriores de aceptación
 pendiente describen el historial previo a esta confirmación.
 Evidencia durable y reproducción: `docs/evidence/M01.md` (desde la raíz).
 El commit de cierre contiene exclusivamente M01 y su documentación.
+
+## Entrega M02 — 2026-11-15
+
+Pantalla real en español para listar, crear y seleccionar asignaturas. Incluye
+carga, vacío, errores de conexión, validación junto al campo y bloqueo mientras
+se guarda. Comprobada desde navegador con SQLite temporal: alta HTTP 201,
+persistencia al recargar, selección, nombre inválido, caída y recuperación del
+backend. Doble clic con latencia: un solo POST; compilación final correcta.
+
+Instalación reproducible con `npm ci`, Node 22.17.1 y archivo de bloqueo.
+Backend M01 sin cambios. Selección no persistida, sin funciones de temas.
+La entrega permanece sin commit y pendiente de aceptación del usuario.
+Siguiente paso: revisar M02; M03 continúa pendiente y no autorizado.
+
+Refinamiento visual posterior (2026-11-15): banner compacto con catálogo,
+acceso móvil al formulario, contraste y tipografía mayores, selección en tarjeta
+sin panel redundante, mensajes simplificados y distribución intermedia mejorada.
+Probados creación, recarga, teclado/ratón, validación, doble envío, desconexión
+y recuperación con datos temporales. Cinco anchos revisados (320–1440 px) y
+compilación final correctos. Evidencia en `docs/evidence/M02.md`. Continúa
+pendiente de aceptación funcional, sin commit ni avance a M03.
+
+
+## Cierre de M02 — 2026-11-15
+
+El usuario confirma: «Acepto M02 y su refinamiento visual». M02 queda aceptado
+y cerrado con la evidencia reproducible de `docs/evidence/M02.md`. Las notas
+anteriores de aceptación pendiente describen el historial previo. El commit
+de cierre contiene únicamente la pantalla M02 y su documentación.
