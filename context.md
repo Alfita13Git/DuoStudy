@@ -1,7 +1,27 @@
 # DuoStudy — Contexto de continuidad
 
-Actualizado: 2026-11-15
-Fase: M01 y M02 cerrados y aceptados.
+Actualizado el 2026-11-20. M01 y M02 cerrados en `5c0f161` y `7cd0e28`.
+M03 aceptado por delegación y cerrado en Git local con autorización expresa.
+El siguiente módulo previsto en el roadmap es M04.
+
+## Notas visuales de M03 — 2026-11-15 (histórico)
+
+Retoque final visual (2026-11-15): pies sin salto forzado, tarjetas de mínimo
+148px y retirada de tres reglas CSS sin uso; estado vacío intacto. Build con
+TypeScript/Vite correcto; sin lógica ni commit. M03 pendiente de aceptación.
+
+Pasada visual adicional (2026-11-15): simplificación de etiquetas/iconos, contraste
+secundario 5,33:1, formulario de temas completo y easing sin rebote. Build y
+comprobación responsive/movimiento reducido correctos; lógica, ayudas y mensajes
+intactos. Detalle en ficha M03. Pendiente aceptación del usuario, sin commit.
+
+Nota incremental — rediseño visual autorizado, 2026-11-15: cabecera, tarjetas,
+temas en columna y Nunito local con licencias en docs/third-party. Sin cambios
+de lógica, formularios, mensajes ni dependencias. Build (tsc + Vite) y revisión
+responsive/teclado/movimiento reducido correctos sobre datos temporales; detalle
+en docs/modules/M03.md. Sin linter por instrucción del usuario. Sin commit;
+M03 continúa pendiente de aceptación. Esta nota sucede al mantenimiento
+documental histórico descrito más abajo. Siguiente paso: revisión del usuario.
 
 ## 1. Usuario y enfoque
 
@@ -18,6 +38,19 @@ ISO se ha utilizado como ejemplo, no como única materia soportada.
 
 ## 2. Estado real
 
+| Módulo | Estado vigente |
+|---|---|
+| M01 | Aceptado y cerrado, `5c0f161`. |
+| M02 y refinamiento | Aceptados y cerrados, `7cd0e28`. |
+| M03 | Aceptado por delegación y cerrado en Git local el 2026-11-20. |
+| M04 y posteriores | Consultar autorización vigente y roadmap. |
+
+Los stacks existentes están aprobados para M01–M03. La evidencia vigente está
+en [M03](docs/evidence/M03.md#aceptación-delegada--2026-11-20). La autorización
+de implementación y la de commit son independientes.
+
+### Antecedentes de preparación (histórico)
+
 En este chat se han realizado:
 
 - Elicitación de requisitos.
@@ -32,7 +65,8 @@ El 2026-11-12 se revisó la carpeta: solo contenía los tres documentos,
 sin código ni repositorio Git. Se inicializó Git localmente en `main`.
 
 Los precios, plantillas y tecnologías fuera de los stacks autorizados siguen siendo propuestas.
-Están aprobados el stack de M01 y React/TypeScript/Vite para M02 (véase §5).
+En aquella fase se aprobaron el stack de M01 y después React/TypeScript/Vite
+para M02; el alcance vigente incluye su reutilización en M03 (véase §5).
 
 ## 3. Lecturas obligatorias para continuar
 
@@ -139,13 +173,14 @@ R1–R14 están congelados, pero falta recuperar su redacción completa.
 - Hace falta comunicar vencimientos y cobertura a un servicio externo.
 - Ese servicio no puede conocer cambios locales sin conexión.
 
-## 5. Arquitectura: aprobación limitada a M01 y M02
+## 5. Arquitectura: aprobación limitada a M01–M03
 
 [C, 2026-11-12] Para M01: Python 3.12, FastAPI, SQLite, SQLAlchemy,
 Alembic y pytest. Autorización posterior: React + TypeScript + Vite para M02.
+M03 reutiliza estos stacks aprobados, limitado a temas por asignatura.
 El resto de esta arquitectura sigue siendo P.
 
-- React + TypeScript + Vite para la pantalla M02 (C).
+- React + TypeScript + Vite para las pantallas M02/M03 (C).
 - Python + FastAPI para el backend.
 - SQLite para persistencia local.
 - Monolito modular.
@@ -209,11 +244,18 @@ como propuestas técnicas.
 
 ## 8. Próximo trabajo
 
-Siguiente paso: aceptación funcional del usuario de la pantalla M02,
-implementada y comprobada según `docs/modules/M02.md`. M01 aceptado y
-conservado en `5c0f161`; no iniciar M03 ni hacer commit de M02 antes de la aceptación.
+M03 queda cerrado. La propuesta para el módulo siguiente es:
 
-No introducir rachas, tienda, IA ni correo en esta entrega.
+1. **Alcance de M04.** Autorizar el módulo mínimo, mantener la pausa o ajustar
+   el alcance. Recomiendo reutilizar el stack vigente y permitir añadir y abrir
+   ejercicios con título y enunciado de texto plano, introducidos manualmente y
+   asociados a un tema. La aceptación comprobaría separación y persistencia.
+   Con esa autorización se prepara la ficha M04 y se implementa el recorrido.
+   Intentos, guardado de respuestas, temporizador, adjuntos e IA corresponden
+   a módulos posteriores.
+
+Las reglas de guardado R4 y los textos originales relevantes quedan pendientes
+antes de M05–M08 según el roadmap.
 
 ## 9. Protocolo de continuidad
 
@@ -226,7 +268,13 @@ Al terminar cada micro-módulo:
 
 No marcar funcionalidades como implementadas por haberlas diseñado.
 
-## 10. Preparación local — 2026-11-12
+## 10. Preparación local — 2026-11-12 (histórico)
+
+Los apartados cronológicos desde aquí conservan el historial de entrega y
+revisión. Las menciones de M01/M02 pendientes y las prohibiciones de avance
+corresponden a esas fechas, superadas por sus cierres posteriores. Los PID/URL
+antiguos no prueban que una demostración siga activa; el mantenimiento actual
+figura al final. No se atribuyen estas comprobaciones a la sesión actual.
 
 El agente llevará el desarrollo y las comprobaciones; el usuario validará
 las decisiones de producto y cada entrega. El encargo inicial se limitó a preparar, sin implementar ni publicar.
@@ -376,3 +424,120 @@ El usuario confirma: «Acepto M02 y su refinamiento visual». M02 queda aceptado
 y cerrado con la evidencia reproducible de `docs/evidence/M02.md`. Las notas
 anteriores de aceptación pendiente describen el historial previo. El commit
 de cierre contiene únicamente la pantalla M02 y su documentación.
+
+## Inicio M03 — 2026-11-15
+
+M02 cerrado en `7cd0e28`. Usuario autoriza exclusivamente creación y consulta
+de temas por asignatura, apertura y vuelta al catálogo. Ficha preparada antes
+del código. Stack existente, modelo/migración/API mínimos; pruebas con datos
+temporales. M04 y funciones posteriores no autorizados.
+
+## Entrega M03 — 2026-11-15
+
+Temas implementados con tabla/migración mínima, consulta de asignatura y API
+GET/POST de temas. Vista por hash con Abrir temas, nombre real, vuelta, estados,
+validación y bloqueo de envío; libro/estética M02 conservados, sin dependencias nuevas.
+
+Backend: suite completa inicial 41 correctas (8,23 s); revisión corrigió un
+posible 500 por id fuera de rango SQLite y añadió tres regresiones. Pruebas
+afectadas después: 15 correctas (0,86 s), 44 casos actuales. Persistencia HTTP
+con cierre limpio entre PID 22952 y 14964 y temas separados. Compilación frontend
+correcta (20 módulos, 365 ms). Resultados detallados en `docs/evidence/M03.md`.
+
+Navegador: Álgebra/Vectores y Cálculo/Límites separados; recarga, reinicio,
+espacios inválidos, doble clic con un POST, 404, caída/recuperación, teclado y
+320/390/690/768/1440 px comprobados con datos temporales. Sin fallos pendientes
+observados. Límites: Chromium/Windows, servidor de desarrollo, sin idempotencia
+entre pestañas y sin guardar borradores al navegar. M04 no iniciado.
+
+Demo actual sustituye M02: frontend `http://127.0.0.1:5173` PID 15180; backend
+puerto 8765 PID 19412; base temporal
+`%TEMP%/DuoStudy-M03-40e93340-46a7-4c29-8013-dfbf9e2506db/duostudy.sqlite3`.
+Datos sintéticos únicamente. PID/rutas de sesión deben verificarse al retomarlos.
+M03 pendiente de aceptación, cambios preparados sin commit; no publicar ni avanzar.
+
+## Corrección posterior a revisión independiente de M03 — 2026-11-15
+
+Rutas de catálogo, asignatura e inválidas diferenciadas; los id 0/texto/no
+seguros muestran Dirección inválida sin llamar a la API. El 404 muestra una
+vista propia, sin invitación a añadir, formulario ni reintento de conexión.
+Vuelta al catálogo destacada; se conservan los reintentos de errores reales.
+Sin backend/dependencias nuevos. Comprobados navegador, móvil y teclado,
+recuperación de red emulada, navegación normal y build final (21 módulos, 368 ms).
+
+La revisión independiente indicó TypeScript correcto pero pytest interrumpido
+sin resultados; no es una prueba superada. No se ejecutó pytest nuevo en esta
+corrección de frontend. La evidencia histórica se conserva por separado.
+
+Demo nueva: backend PID 14272, frontend PID 28072, base temporal
+`%TEMP%/DuoStudy-M03-routes-2476f10d-d5f8-4201-8bfe-9fd44ec8938d/duostudy.sqlite3`.
+Mismos puertos locales 8765/5173, con Álgebra/Vectores sintéticos. Sustituye
+la referencia anterior de sesión; M03 sigue sin aceptar ni confirmar en Git.
+
+## Preparación para aceptación — mantenimiento documental de 2026-11-15 (histórico)
+
+M01 cerrado en `5c0f161`; M02/refinamiento en `7cd0e28`. M03 implementado con
+correcciones, pendiente de aceptación y sin commit. M04+ no autorizados. Se
+actualizan resúmenes y se identifica el historial, sin cambiar implementación,
+requisitos, dependencias ni cambios preparados de otros chats.
+
+Guía concreta: `docs/acceptance/M03.md`. El usuario comunica una revisión previa
+con 44 pruebas correctas en 5,69 s, persistencia entre procesos, TypeScript/Vite
+y pip check correctos; no son ejecuciones de este mantenimiento. El intento
+anterior interrumpido sigue sin resultado. Los registros no se fusionan.
+
+Ejecutado durante aquel mantenimiento: 16 pruebas correctas (4,84 s), procesos temporales
+27288 → 7220; build con TypeScript correcto (21 módulos, 152 ms); pip check sin
+incompatibilidades declaradas. Inspeccionado código de rutas/estados, sin nueva
+pasada visual. Arranque y migración explícita en base temporal nueva y GET
+por proxy correctos (200, catálogo vacío). Evidencia en `docs/evidence/M03.md`.
+
+Se conservó la demo anterior 5173/8765; sus escuchas actuales se observaron en
+PID 28072 y 26888 (lanzador 14272). Nueva demo vacía para aceptación: frontend
+`http://127.0.0.1:5273`, backend 8873, PID 25348 y 18180 (lanzador 25936), base
+`%TEMP%/DuoStudy-M03-acceptance-89d84cba-d6a1-41e1-b67c-c304aef8e248/duostudy.sqlite3`.
+Esa observación es previa a la interrupción por límite de uso. Al retomar,
+ninguno de los cuatro puertos tenía escucha y el GET a 5273 fue rechazado.
+Se reabrió solo la demo de aceptación conservando su misma base: ahora Vite
+5273 PID 22248 y backend 8873 PID 5960 (lanzador 10744). Migración explícita
+repetida y GET por proxy correctos: 200, catálogo vacío. 5173/8765 no se reinició.
+Identidad y parada segura actuales están documentadas en evidencia/guía.
+
+Siguiente paso único: esperar validación funcional del usuario. Este encargo
+no acepta M03. **M03 pendiente de tu aceptación funcional; sin commit ni avance a M04.**
+
+Revisión incremental posterior de documentación (2026-11-15): lo preparado
+coincide con Git y la implementación inspeccionada. No se repiten suites ni
+compilación. Demo 5273/8873 activa, GET por proxy 200 y catálogo vacío, sin
+alterar procesos/datos. Guía completada con vigencia de sesión y repetición
+sobre otra base temporal si ya se usó. Las 16 y 44 pruebas pertenecen a
+registros anteriores, distintos del intento interrumpido. Esperar aceptación.
+
+## Punto de control de la aceptación de M03 — 2026-11-20
+
+- **Recuperación.** En `main`, HEAD `7cd0e28`, con M03 en el índice, en
+  el árbol de trabajo y en archivos sin seguimiento. Los puertos históricos
+  estaban libres. Se conservó el índice previo.
+- **Verificación y corrección.** 44 pruebas de backend, integridad SQLite
+  tras reinicio y `pip check` correctos. La revisión independiente detectó
+  bajo contraste de foco. Se recuperó el azul de foco de M02 y se repitieron
+  el build y los 12 pasos del guion en Chromium con `vite preview` y SQLite
+  temporal. También se comprobó la latencia y un solo POST ante doble clic.
+- **Resultado.** M03 aceptado por delegación el 2026-11-20. Demo nueva con
+  catálogo vacío comprobada mediante proxy. La evidencia recoge los comandos,
+  resultados y límites de navegador. M03 sigue sin commit y M04 por autorizar.
+- **Próxima acción.** Resolver alcance de M04 y permiso de commit local según
+  §8. Con autorización de M04, preparar su ficha antes de programar.
+
+### Traspaso previo al cierre de M03 (histórico)
+
+> Retoma DuoStudy en `main`. Lee `AGENTS.md`, `architecture_and_requirements.md`,
+> `context.md`, `roadmap.md`, la ficha del módulo activo y la última evidencia
+> de M03. Contrasta Git y conserva índice y cambios existentes. M03 fue aceptado
+> por delegación el 2026-11-20, con HEAD aún en `7cd0e28`. Consulta las
+> decisiones de §8 y aplica solo las autorizaciones expresas del usuario.
+> Si se autoriza M04, prepara su ficha y verifica la entrega con datos
+> sintéticos, PowerShell y navegador local. Registra el siguiente punto de
+> control y reserva commits o publicación para los permisos expresos.
+
+El usuario autorizó después el commit local exclusivo de la entrega M03.

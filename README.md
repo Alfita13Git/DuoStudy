@@ -1,14 +1,18 @@
-# DuoStudy — M01 y M02
+# DuoStudy — Asignaturas y temas
 
 Backend local para un único perfil y creación/listado de asignaturas.
-M01 aceptado expresamente por el usuario el 2026-11-12. Evidencia reproducible
+M01 aceptado y cerrado en `5c0f161` el 2026-11-12. Evidencia reproducible
 en [docs/evidence/M01.md](docs/evidence/M01.md).
 La preparación y el stack de M01 fueron aprobados el 2026-11-12.
 M02 añade una pantalla en español para crear, listar y seleccionar asignaturas.
-M02 y su refinamiento visual aceptados por el usuario el 2026-11-15.
-No se han implementado funciones de M03 ni de módulos posteriores.
+M02 y refinamiento aceptados y cerrados en `7cd0e28` el 2026-11-15.
+M03 permite crear y consultar temas por asignatura. Quedó aceptado por
+delegación y cerrado en Git local el 2026-11-20.
 
-## Pantalla de asignaturas en Windows / PowerShell
+El recorrido de aceptación se puede reproducir con el arranque aislado, la
+parada y el reinicio descritos en la [guía de M03](docs/acceptance/M03.md).
+
+## Asignaturas y temas en Windows / PowerShell
 
 Requisitos comprobados: Node **22.17.1**, npm **11.19.1** y el backend preparado
 según las instrucciones de este documento. `frontend/.node-version` fija la
@@ -18,7 +22,7 @@ Para una demostración con **datos temporales**, abrir dos terminales desde
 la raíz del proyecto. Primera terminal:
 
 ```powershell
-$env:DUOSTUDY_DB_PATH = Join-Path $env:TEMP ('DuoStudy-M02-' + [guid]::NewGuid().ToString() + '\duostudy.sqlite3')
+$env:DUOSTUDY_DB_PATH = Join-Path $env:TEMP ('DuoStudy-M03-' + [guid]::NewGuid().ToString() + '\duostudy.sqlite3')
 Set-Location .\backend
 & .\.venv\Scripts\python.exe -m app.migrate
 & .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
@@ -40,6 +44,23 @@ y se restablece al recargar, mientras que las asignaturas siguen en SQLite.
 Los nombres se recortan y no pueden quedar vacíos ni contener un carácter nulo.
 La API conserva la validación definitiva y permite nombres repetidos.
 
+Para ver los temas, usar **Abrir temas** debajo de la tarjeta. Es una acción
+separada de seleccionarla. La vista muestra el nombre real de la asignatura,
+sus temas y el formulario **Añadir tema**; **Volver a asignaturas** regresa a la
+colección. En móvil hay un acceso al formulario desde la cabecera de temas.
+Los enlaces funcionan también con Tab y Enter. La dirección
+`#asignaturas/1`, por ejemplo, permite recargar la misma asignatura.
+El catálogo usa `#asignaturas` o una dirección sin hash. Una ruta mal formada
+(0, texto o un identificador que JavaScript no represente exactamente) muestra
+**Dirección inválida**. Una ruta válida sin asignatura muestra **Asignatura no
+encontrada**. Ambas ofrecen volver al catálogo; los reintentos de conexión se
+mantienen para fallos recuperables, sin mostrar el formulario en un 404.
+
+Si ya se usó M02, detener el backend y ejecutar de nuevo `python -m app.migrate`
+con el intérprete del entorno y la misma ruta de base antes de arrancarlo.
+La revisión `0002_temas` añade temas e índice sin sustituir perfil/asignaturas.
+La aplicación no aplica migraciones automáticamente.
+
 Ante un fallo de conexión se conserva el texto del formulario y el último
 listado conocido. Reintentar la lectura antes de crear otra asignatura. Si
 una escritura pierde la respuesta, comprobar el listado antes de repetirla.
@@ -57,9 +78,9 @@ está en [http://127.0.0.1:4173](http://127.0.0.1:4173) y también necesita el
 backend. `DUOSTUDY_API_TARGET` se establece en la terminal que arranca Vite;
 su valor predeterminado es `http://127.0.0.1:8000`. Se puede configurar en
 `frontend/.env.local` copiando `.env.example`. Los proxies de desarrollo y
-vista previa envían `/api/asignaturas` a `/asignaturas` del backend.
+vista previa envían `/api/*` a las rutas correspondientes del backend.
 Un alojamiento estático de `dist/` necesitaría su propio proxy; no se incluye
-publicación ni configuración de producción en M02.
+publicación ni configuración de producción en el alcance local M01–M03.
 
 Detener cada servidor con `Ctrl+C`. Conservar `DUOSTUDY_DB_PATH` en la primera
 terminal permite reiniciar sobre la misma base temporal. Para usar después
@@ -67,6 +88,39 @@ la base personal predeterminada, abrir una terminal nueva sin esa variable.
 No iniciar una segunda demostración en los mismos puertos mientras siga activa.
 
 Evidencia y protocolo de navegador: [docs/evidence/M02.md](docs/evidence/M02.md).
+Temas y pruebas de M03: [docs/evidence/M03.md](docs/evidence/M03.md).
+
+## Contrato de M03
+
+| Operación | Respuesta correcta |
+|---|---|
+| `GET /asignaturas/{id}` | 200, `{id,nombre}` del perfil local. |
+| `GET /asignaturas/{id}/temas` | 200, lista de `{id,asignatura_id,nombre}` ordenada por id; `[]` si existe sin temas. |
+| `POST /asignaturas/{id}/temas` con `{"nombre":"Vectores"}` | 201, objeto creado, después del commit de su transacción SQLite. |
+
+Una asignatura inexistente devuelve 404 sin crear datos. La API devuelve 422
+si el identificador no se interpreta como entero en `1..2**63−1`, o si el
+cuerpo incluye un nombre inválido o campos extra. Variantes como `01`, `+1`
+y `1.0` se interpretan como el identificador 1. El navegador usa la forma
+decimal canónica en el hash.
+La validación de nombres es la misma que M01: texto estricto recortado, no
+vacío, sin carácter nulo; admite acentos y nombres repetidos. El cliente no
+puede fijar `asignatura_id` en el cuerpo: la ruta y el backend determinan la
+relación. La FK es obligatoria. Sin edición, borrado, orden editable ni ejercicios.
+
+Para probar la API por PowerShell, con la demo temporal arrancada y una
+asignatura creada (usar su id real):
+
+```powershell
+$subjectId = 1
+$topicUri = "http://127.0.0.1:8765/asignaturas/$subjectId/temas"
+$topicJson = @{ nombre = 'Vectores' } | ConvertTo-Json -Compress
+Invoke-RestMethod -Method Post -Uri $topicUri -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($topicJson))
+Invoke-RestMethod -Uri $topicUri | ConvertTo-Json
+```
+
+Cada POST válido añade un registro. Para comprobar persistencia, repetir solo
+GET tras reiniciar el backend sobre el mismo DUOSTUDY_DB_PATH.
 
 ## Preparar el entorno en Windows / PowerShell
 
@@ -204,6 +258,14 @@ migración por CLI, arranca un servidor HTTP en un puerto local libre, crea
 una asignatura, espera a que ese proceso termine limpiamente y arranca un
 segundo proceso sobre la misma base. Comprueba igualdad de identificador y
 nombre, un único perfil e integridad SQLite; imprime ambos PID como evidencia.
+M03 amplía esta prueba creando temas en dos asignaturas y comprobando los
+objetos completos y su separación en el segundo proceso. Las pruebas nuevas
+de `test_topics.py` comprueban contrato, entradas, 404, rollback, actualización
+desde M01 y restricciones de temas. Para ejecutar solo estas pruebas:
+
+```powershell
+& .\.venv\Scripts\python.exe -m pytest -q tests/integration/test_topics.py
+```
 
 ## Límites de la entrega
 
@@ -213,9 +275,12 @@ cortes de alimentación ni recuperación de una base dañada.
 Las versiones quedan fijadas; no se garantiza compatibilidad con futuras actualizaciones.
 R1–R14 siguen siendo resúmenes H pendientes de recuperar, con R6 eliminado.
 Los pendientes D01–D12 y las tecnologías posteriores conservan su estado.
-React, TypeScript y Vite están autorizados exclusivamente para M02. Su entrega
-requiere aceptación antes del commit; M03 y posteriores no están autorizados.
+Los stacks aprobados para esta entrega corresponden a M01–M03. El estado
+de módulos posteriores figura en [el contexto](context.md).
+La protección de envío se limita a cada formulario montado. Los envíos desde
+pestañas distintas son independientes y el borrador se pierde al salir de la vista.
 
 Estado y evidencia detallados en [la ficha M01](docs/modules/M01.md),
 [la ficha M02](docs/modules/M02.md),
+[la ficha M03](docs/modules/M03.md),
 [contexto](context.md) y [roadmap](roadmap.md).

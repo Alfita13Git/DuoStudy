@@ -18,10 +18,10 @@ def test_empty_migration_and_repeated_upgrade_preserve_data(tmp_path):
     assert upgrade_database(path) == path
     engine = make_engine(path)
     try:
-        assert set(inspect(engine).get_table_names()) == {"usuarios", "asignaturas", "alembic_version"}
+        assert set(inspect(engine).get_table_names()) == {"usuarios", "asignaturas", "temas", "alembic_version"}
         with engine.begin() as connection:
             assert connection.exec_driver_sql("SELECT id, nombre FROM usuarios").all() == [(1, "Perfil local")]
-            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0001_perfil_asignaturas"
+            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0002_temas"
             connection.exec_driver_sql("INSERT INTO asignaturas (usuario_id, nombre) VALUES (1, 'Persistente')")
         upgrade_database(path)
         with engine.connect() as connection:

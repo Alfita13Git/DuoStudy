@@ -25,3 +25,16 @@ class Asignatura(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     usuario_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
     nombre: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class Tema(Base):
+    __tablename__ = "temas"
+    __table_args__ = (
+        CheckConstraint("length(trim(nombre)) > 0", name="ck_temas_nombre"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    asignatura_id: Mapped[int] = mapped_column(
+        ForeignKey("asignaturas.id"), nullable=False, index=True
+    )
+    nombre: Mapped[str] = mapped_column(Text, nullable=False)

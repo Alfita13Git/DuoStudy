@@ -1,10 +1,13 @@
 # DuoStudy — Arquitectura y requisitos
 
-Fecha: 2026-11-09
-Estado: especificación consolidada; M01 implementado y comprobado el 2026-11-12,
-aceptado expresamente por el usuario el 2026-11-12. M02 autorizado, implementado
-y comprobado el 2026-11-15; aceptado con su refinamiento visual. Los módulos
-posteriores se gestionan mediante autorizaciones independientes.
+Fecha de consolidación original: 2026-11-09.
+Estado revisado el 2026-11-20. M01 está aceptado y cerrado en `5c0f161`.
+M02 y su refinamiento están aceptados y cerrados en `7cd0e28`. M03 está
+aceptado por delegación y cerrado en Git local el 2026-11-20.
+[Evidencia de M03](docs/evidence/M03.md)
+
+La especificación global conserva sus estados C/H/P/D; la aprobación del stack
+para M01–M03 no aprueba funcionalidades o tecnologías de módulos futuros.
 
 ## 1. Autoridad y estados
 
@@ -499,20 +502,22 @@ No se fijan tiempos de respuesta o disponibilidad que aún no se hayan medido.
 Estado general: P. Excepción [C, 2026-11-12]: el usuario aprueba para M01
 Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. Esta aprobación
 no aprobó por sí sola frontend, IA ni correo. Autorización posterior [C]:
-React + TypeScript + Vite exclusivamente para M02, retomado el 2026-11-15.
+React + TypeScript + Vite para M02, retomado el 2026-11-15. M03 autorizado
+posteriormente con este frontend y el backend/persistencia/migraciones/pruebas
+ya aprobados; limitado a temas por asignatura.
 
 Arquitectura: monolito modular local.
 
-- Frontend de M02 [C]: React + TypeScript + Vite.
+- Frontend de M02/M03 [C]: React + TypeScript + Vite.
 
-- Backend de M01 [C]: Python 3.12 + FastAPI.
+- Backend de M01, reutilizado en M03 [C]: Python 3.12 + FastAPI.
 
-- Persistencia de M01 [C]: SQLite.
+- Persistencia de M01/M03 [C]: SQLite.
 
-- Acceso a datos y migraciones de M01 [C]: SQLAlchemy + Alembic.
+- Acceso a datos y migraciones de M01/M03 [C]: SQLAlchemy + Alembic.
 
-- Pruebas de M01 [C]: pytest. Pruebas de navegador para recorridos
-  posteriores: propuesta pendiente.
+- Pruebas de backend M01/M03 [C]: pytest. Comprobaciones de navegador
+  autorizadas para M02/M03; infraestructura o recorridos de módulos futuros: P.
 
 - Correo externo: adaptador sustituible; Google Apps Script
   es candidato, pendiente de una prueba de concepto.

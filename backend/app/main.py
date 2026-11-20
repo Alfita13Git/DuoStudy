@@ -42,7 +42,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         finally:
             engine.dispose()
 
-    application = FastAPI(title="DuoStudy — M01", version="0.1.0", lifespan=lifespan)
+    application = FastAPI(title="DuoStudy — Catálogo académico", version="0.3.0", lifespan=lifespan)
     application.add_exception_handler(RequestValidationError, validation_error_handler)
     application.include_router(router)
     return application

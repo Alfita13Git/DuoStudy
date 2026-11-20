@@ -75,17 +75,29 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
         assert client.get(url).json() == [saved]
         assert client.post(url, json={"nombre": "   "}).status_code == 422
         assert client.get(url).json() == [saved]
+        second_subject = client.post(url, json={"nombre": "Historia"}).json()
+        first_topics = f"{url}/{saved['id']}/temas"
+        second_topics = f"{url}/{second_subject['id']}/temas"
+        first_topic = client.post(first_topics, json={"nombre": "Matrices"})
+        second_topic = client.post(second_topics, json={"nombre": "Edad Media"})
+        assert first_topic.status_code == second_topic.status_code == 201
+        assert client.post(first_topics, json={"nombre": "   "}).status_code == 422
+        assert client.get(first_topics).json() == [first_topic.json()]
+        assert client.get(second_topics).json() == [second_topic.json()]
 
     # Context exit waits for the first process to finish before starting another.
     with running_server(tmp_path, "segundo", environment) as (client, url, second_pid):
         assert first_pid != second_pid
         response = client.get(url)
         assert response.status_code == 200
-        assert response.json() == [saved]
+        assert response.json() == [saved, second_subject]
+        assert client.get(f"{url}/{saved['id']}/temas").json() == [first_topic.json()]
+        assert client.get(f"{url}/{second_subject['id']}/temas").json() == [second_topic.json()]
 
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT id, nombre FROM usuarios").fetchall() == [(1, "Perfil local")]
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     record_property("first_pid", first_pid)
     record_property("second_pid", second_pid)
-    print(f"Persistencia HTTP: procesos {first_pid} -> {second_pid}; registro {saved!r}")
+    print(f"Persistencia HTTP: procesos {first_pid} -> {second_pid}; registro {saved!r}; "
+          f"temas separados {first_topic.json()!r}, {second_topic.json()!r}")

@@ -5,21 +5,23 @@
 - Leer `architecture_and_requirements.md`, `context.md` y `roadmap.md` antes de trabajar. Actualmente están en la raíz; no asumir que ya se trasladaron a `docs/`.
 - Las instrucciones más recientes del usuario prevalecen. Conservar las instrucciones existentes al actualizar este archivo.
 - Respetar los estados C (confirmado), H (histórico congelado), P (propuesta) y D (pendiente). No convertir propuestas en decisiones aprobadas ni inventar los textos originales de R1–R14. R6 está eliminado.
-- El agente lleva el desarrollo y las comprobaciones. El usuario valida las decisiones de producto y cada entrega. Resolver decisiones técnicas rutinarias dentro del alcance autorizado y documentarlas; consultar cambios de producto o alcance.
-- Encargo inicial: preparar sin implementar ni publicar. Actualización autorizada el 2026-11-12: preparación aprobada e implementación exclusiva de M01 con Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. El resto de tecnologías conserva su estado P. La restricción inicial de no avanzar a M02 quedó sustituida por la autorización posterior: M01 aceptado y cerrado en `5c0f161`; M02 autorizado con React, TypeScript y Vite, retomado el 2026-11-15. Implementar solo pantalla de listado/creación/selección, estados y validación. No publicar, avanzar a M03 ni hacer commit de M02 hasta su aceptación.
+- El agente lleva el desarrollo y las comprobaciones. El usuario decide sobre producto y alcance. Resolver y documentar las decisiones técnicas rutinarias dentro del alcance autorizado.
+- M01 está cerrado en `5c0f161`. M02 y su refinamiento están cerrados en `7cd0e28`. M03 quedó aceptado por delegación y cerrado en Git local el 2026-11-20. Consultar el alcance siguiente en `context.md`.
+- Stack aprobado para M01–M03: Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest para backend; React, TypeScript y Vite para frontend de M02/M03. Las demás tecnologías conservan su estado P.
+- Historial de autorizaciones (las restricciones previas se leen en su fecha, no como estado vigente): Encargo inicial: preparar sin implementar ni publicar. Actualización autorizada el 2026-11-12: preparación aprobada e implementación exclusiva de M01 con Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. El resto de tecnologías conserva su estado P. La restricción inicial de no avanzar a M02 quedó sustituida por la autorización posterior: M01 aceptado y cerrado en `5c0f161`; M02 autorizado con React, TypeScript y Vite, retomado el 2026-11-15. Implementar solo pantalla de listado/creación/selección, estados y validación. No publicar, avanzar a M03 ni hacer commit de M02 hasta su aceptación.
 
 ## Entregas por micro-módulos
 
 - Antes de programar, preparar o revisar `docs/modules/Mxx.md`: resultado, requisitos, archivos previstos, aceptación, pruebas, decisiones y exclusiones.
 - Implementar solo el módulo autorizado. No crear por anticipado todos los módulos, tablas ni infraestructura del diseño.
 - Ejecutar comprobaciones proporcionadas al riesgo. Para M01, comprobar API, persistencia tras reinicio, perfil local único e integridad ante entradas inválidas con una base temporal.
-- Distinguir comprobaciones ejecutadas de pruebas previstas. No declarar implementado lo que solo está diseñado ni declarar validada una entrega sin la validación del usuario.
-- Al entregar, actualizar ficha, `context.md` y `roadmap.md` con resultado observable, evidencia, limitaciones, decisiones y siguiente paso. Esperar la validación de la entrega antes de continuar con el siguiente módulo.
+- Distinguir comprobaciones ejecutadas de pruebas previstas y las funciones implementadas de las diseñadas. La aceptación delegada exige verificar todos los criterios con evidencia reproducible y resolver las regresiones detectadas. Si falta comprobar algún criterio, registrar la entrega como pendiente y avanzar en las tareas independientes autorizadas.
+- Tras cada bloque útil, actualizar el punto de control con entregas aceptadas, cambios, comprobaciones, preguntas abiertas y próxima acción. Al entregar, actualizar ficha, `context.md` y `roadmap.md` con resultado observable, evidencia, limitaciones, decisiones y siguiente paso. Tras la aceptación, continuar con el trabajo que el usuario haya autorizado expresamente.
 - Comunicar en español con resúmenes breves y comandos reproducibles.
 
 ## Límites de arquitectura y producto
 
-- Alcance de M01 cerrado: un perfil local y creación/consulta de asignaturas mediante API, persistentes tras reiniciar. M01 no incluía frontend, cuentas públicas, IA, temporizador, rachas, tienda ni correo. M02 añade exclusivamente la pantalla de asignaturas autorizada.
+- Alcance de M01 cerrado: un perfil local y creación/consulta de asignaturas mediante API, persistentes tras reiniciar. M01 no incluía frontend, cuentas públicas, IA, temporizador, rachas, tienda ni correo. M02 añade exclusivamente la pantalla de asignaturas autorizada. M03 añade creación/consulta de temas por asignatura y navegación de vuelta, sin ejercicios.
 - Backend como responsable de reglas y persistencia; no duplicar el motor de rachas en frontend ni en el servicio de correo.
 - El estudio debe poder funcionar sin IA. No asumir que una suscripción ChatGPT incluye API gratuita o acceso programático a la sesión.
 - Mantener la distinción entre borrador y progreso confirmado; resolver R4 antes de implementar el guardado del estudio.
@@ -33,10 +35,29 @@
 - Excluir de Git entornos, dependencias descargadas, compilaciones, bases SQLite y auxiliares, materiales personales, exportaciones, credenciales y configuración privada.
 - Las pruebas usarán datos sintéticos y directorios temporales; no sustituir ni borrar datos personales para comprobar funcionalidades.
 - La carpeta de trabajo está bajo OneDrive. En M01 guardar la base viva por defecto en `%LOCALAPPDATA%/DuoStudy`, con ruta configurable para pruebas. Mantener los materiales personales en `data/`, excluida de Git, sin excluir indiscriminadamente extensiones como PDF. Las comprobaciones solo crean datos temporales; no mover materiales personales.
-- No publicar, configurar remotos ni hacer push por iniciativa propia. Conservar cambios del usuario y evitar operaciones destructivas de Git.
+- Hacer commits y publicar solo con autorización expresa. Conservar los cambios del usuario, incluidos los que estén en el índice. No configurar remotos ni hacer push por iniciativa propia. Evitar operaciones destructivas de Git.
 
 ## Cierre de M02
 
 M02 y su refinamiento visual aceptados expresamente el 2026-11-15. Las
 restricciones previas de aceptación pendiente quedan cumplidas; se autoriza
 el commit exclusivo de esta entrega y su documentación.
+
+## Autorización de M03 — 2026-11-15 (histórico)
+
+M02 cerrado en `7cd0e28`. El usuario autoriza exclusivamente M03: apertura de
+asignatura, creación/consulta de sus temas, navegación de vuelta, estados y
+validación. Añadir solo modelo/migración/API necesarios con el stack existente.
+Probar separación y persistencia con datos temporales, navegador y backend.
+No implementar ejercicios/M04, edición/borrado, IA, rachas o recompensas.
+No publicar ni crear commit de M03 hasta su aceptación funcional.
+
+Durante el mantenimiento documental del 2026-11-15, M03 seguía pendiente de
+aceptación funcional. Aquel encargo se limitó a preparar su validación.
+
+## Aceptación delegada — 2026-11-20
+
+El usuario delega en Codex la aceptación de M03 y de los módulos cuya
+implementación autorice expresamente. M03 quedó aceptado por delegación tras
+verificar el recorrido funcional y las comprobaciones técnicas.
+[Guía de aceptación](docs/acceptance/M03.md) · [Evidencia de M03](docs/evidence/M03.md)

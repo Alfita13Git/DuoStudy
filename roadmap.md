@@ -1,10 +1,34 @@
 # DuoStudy — Roadmap por micro-módulos
 
+Actualizado el 2026-11-20. M01 y M02 cerrados en `5c0f161` y `7cd0e28`.
+M03 aceptado por delegación y cerrado en Git local.
+Siguiente trabajo en [contexto de continuidad](context.md#8-próximo-trabajo).
+
+## Antecedentes visuales y documentales — 2026-11-15
+
+Retoque final visual (2026-11-15): pies, compacidad y limpieza CSS completados;
+build correcto. Estado vacío conservado; sin lógica/commit, M03 pendiente.
+
+Pasada visual adicional (2026-11-15) completada: contraste/simplificación,
+formulario de temas a todo el ancho y movimiento sin rebote. Build correcto;
+sin cambios funcionales. M03 pendiente de aceptación del usuario, sin commit.
+
+Nota incremental — 2026-11-15: refinamiento visual autorizado de las pantallas
+existentes implementado; build con TypeScript y Vite correcto, revisión de
+320–1440px, teclado y movimiento reducido con datos temporales. Sin cambios de
+lógica/dependencias, sin linter por instrucción expresa. Licencias en
+docs/third-party y detalle en docs/modules/M03.md. Sin commit/publicación;
+M03 pendiente de aceptación del usuario, M04+ no autorizado.
+
 Actualización 2026-11-15: M01 aceptado y cerrado en `5c0f161`, con evidencia
 reproducible en `docs/evidence/M01.md`. M02 autorizado con React, TypeScript y
 Vite; aceptado y cerrado junto con su refinamiento visual el 2026-11-15.
 Ficha `docs/modules/M02.md` y evidencia reproducible `docs/evidence/M02.md`.
-M03–M45 pendientes y no autorizados. M02 no se confirmará en Git hasta su aceptación.
+M02 cerrado en `7cd0e28`. M03 implementado y comprobado, pendiente de aceptación.
+M04–M45 pendientes y no autorizados; M03 sin commit hasta aceptación.
+
+Se preparó la [guía de aceptación de M03](docs/acceptance/M03.md).
+El mantenimiento documental no acepta el módulo ni abre nuevos trabajos.
 
 ## 1. Forma de trabajo
 
@@ -154,7 +178,8 @@ sin publicar la aplicación ni enviar correos a terceros.
 | M40 | Cancelación y duplicados | Un nuevo estado invalida avisos pendientes anteriores. |
 | M41 | Desconexión y recuperación | Mostrar última actualización y reintentar sin repetir envíos. |
 
-M37 puede adelantarse tras M01 como prueba independiente.
+Como propuesta futura, M37 podría adelantarse como prueba independiente.
+Requiere autorización expresa.
 
 La programación debe seguir funcionando con el ordenador apagado.
 La información nueva necesita conexión para llegar al servicio.
@@ -171,7 +196,10 @@ si solo necesita fechas y cobertura.
 | M44 | Ejecución local sencilla | Iniciar mediante instrucciones reproducibles y configuración documentada. |
 | M45 | Auditoría de alcance | Cada requisito implementado tiene evidencia; lo pendiente queda identificado. |
 
-## 11. Primera ficha de implementación
+## 11. Primera ficha de implementación (histórico de M01)
+
+M01 está cerrado en `5c0f161`. El siguiente relato conserva su entrega previa
+a la aceptación; sus pasos pendientes no son instrucciones vigentes.
 
 ID: M01
 Título: Perfil local y persistencia de asignaturas
@@ -267,7 +295,10 @@ pendiente describen el historial previo a esta confirmación.
 Evidencia durable y reproducción: `docs/evidence/M01.md` (desde la raíz).
 El commit de cierre contiene exclusivamente M01 y su documentación.
 
-## Entrega M02 — 2026-11-15
+## Entrega M02 — 2026-11-15 (histórico previo al cierre)
+
+M02 está cerrado en `7cd0e28`; las referencias a aceptación pendiente de este
+apartado describen su entrega antes de la confirmación posterior.
 
 Pantalla real en español para listar, crear y seleccionar asignaturas. Incluye
 carga, vacío, errores de conexión, validación junto al campo y bloqueo mientras
@@ -295,3 +326,44 @@ El usuario confirma: «Acepto M02 y su refinamiento visual». M02 queda aceptado
 y cerrado con la evidencia reproducible de `docs/evidence/M02.md`. Las notas
 anteriores de aceptación pendiente describen el historial previo. El commit
 de cierre contiene únicamente la pantalla M02 y su documentación.
+
+## Entrega M03 — 2026-11-15 (histórico previo a la aceptación)
+
+Apertura explícita de asignatura, temas reales, creación y vuelta al catálogo.
+Tabla/migración/API mínimos; reglas y persistencia en backend. Pruebas de
+separación, migración desde M01, validación, transacciones, 404 y persistencia
+entre procesos correctas. Suite inicial 41 correctas; tras corregir rango del
+identificador, 15 afectadas correctas (44 casos actuales). Compilación correcta.
+
+Navegador con datos temporales: recarga, reinicio, doble envío, caída/recuperación,
+teclado y adaptación 320–1440 comprobados. Evidencia `docs/evidence/M03.md` y
+ficha `docs/modules/M03.md`. Limitaciones allí documentadas. Aplicación local
+arrancada; siguiente paso: aceptación del usuario de M03, sin commit ni avance a M04.
+
+Corrección posterior a revisión independiente (2026-11-15): rutas inválidas
+separadas del catálogo y 404 sin formulario/banner/reintento de conexión.
+Pruebas nuevas de navegador con datos temporales: rutas 0/texto/id no seguro,
+999, vuelta, teclado/móvil y recuperación de red correctas; build final correcto.
+No hubo ejecución nueva de pytest ni resultado exitoso del intento interrumpido
+de la revisión independiente. Evidencia histórica y nueva separadas en la ficha.
+M03 continúa pendiente de aceptación, sin commit ni avance a M04.
+
+Mantenimiento documental posterior (2026-11-15): resúmenes y antecedentes
+armonizados; guía de aceptación con comandos, base temporal, parada/reinicio
+y resultados esperados. La revisión de 44 pruebas/5,69 s es comunicada por el
+usuario, no ejecutada aquí. Comprobaciones nuevas: 16 focalizadas correctas,
+persistencia entre procesos, build/TypeScript, pip check y arranque/proxy de demo
+vacía correctos. Evidencia histórica separada. Esperar aceptación de M03.
+
+## Aceptación delegada de M03 — 2026-11-20
+
+M03 aceptado por Codex mediante la delegación expresa del usuario. La suite
+completa de 44 pruebas backend, el build TypeScript/Vite y los 12 pasos del
+guion pasaron con datos sintéticos y base temporal. Se corrigió el contraste
+del foco y se verificaron teclado, cuatro anchos, estado de carga y doble
+envío, incluidos dos reinicios reales de la API.
+[Evidencia y límites](docs/evidence/M03.md#aceptación-delegada--2026-11-20).
+
+En la verificación se conservó el índice. El usuario autorizó posteriormente
+el commit local exclusivo de M03. El siguiente frente previsto es M04,
+ejercicios de texto por tema.
