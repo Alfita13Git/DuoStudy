@@ -1,7 +1,8 @@
 # DuoStudy — Roadmap por micro-módulos
 
-Actualizado el 2026-11-20. M01 y M02 cerrados en `5c0f161` y `7cd0e28`.
-M03 aceptado por delegación y cerrado en Git local.
+Actualizado el 2026-11-21. M01 y M02 cerrados en `5c0f161` y `7cd0e28`.
+M03 cerrado en `1a7cd37`. M04–M08 aceptados por delegación y cerrados en
+`0b0bdc5`. M09 pendiente de autorización.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15
@@ -62,14 +63,16 @@ No necesita IA, gemas ni correos para ser útil.
 | M01 | Backend y persistencia de perfil/asignaturas | Crear y consultar asignaturas mediante la API; los datos sobreviven al reinicio. |
 | M02 | Pantalla de asignaturas | Crear y seleccionar una asignatura desde el navegador. |
 | M03 | Temas | Crear y consultar temas dentro de la asignatura seleccionada. |
-| M04 | Ejercicios de texto | Añadir y abrir un ejercicio asociado a un tema. |
-| M05 | Intento y borrador | Escribir una respuesta y distinguirla del progreso guardado. |
-| M06 | Guardado manual | Guardar un intento y recuperarlo tras reiniciar. |
-| M07 | Temporizador básico | Iniciar, detener y asociar tiempo a la sesión según R3. |
-| M08 | Completar y valorar | Completar sin asignar dominio automáticamente; registrar autoevaluación con procedencia. |
+| [M04](docs/modules/M04.md) | Ejercicios de texto | Añadir y abrir un ejercicio asociado a un tema. |
+| [M05](docs/modules/M05.md) | Intento y borrador | Escribir una respuesta y distinguirla del progreso guardado. |
+| [M06](docs/modules/M06.md) | Guardado manual | Recuperar el borrador por ejercicio tras recarga, cierre o fallo. Solo Guardar confirma y reemplaza la respuesta. |
+| [M07](docs/modules/M07.md) | Cronómetro de sesión | Iniciar, pausar y reanudar. Recuperar en pausa el último tiempo de cada ejercicio sin contar el tiempo fuera de la app. |
+| [M08](docs/modules/M08.md) | Completar y valorar | Completar aunque no haya respuesta guardada. Autoevaluar el dominio independientemente y mostrar su procedencia. |
 
-Antes de M05–M08:
-recuperar los textos originales relevantes de R3, R4 y R11–R12.
+R4 y R3 cuentan con decisiones expresas para M06 y M07. R11 y R12a
+cuentan con decisión expresa para M08. Los textos históricos siguen
+pendientes. R12b se reserva para correcciones con referencias adjuntas
+y D11 para los módulos que generen eventos automáticos.
 
 ## 3. Materiales, exámenes y portabilidad
 
@@ -367,3 +370,54 @@ envío, incluidos dos reinicios reales de la API.
 En la verificación se conservó el índice. El usuario autorizó posteriormente
 el commit local exclusivo de M03. El siguiente frente previsto es M04,
 ejercicios de texto por tema.
+
+## Aceptación delegada de M04 — 2026-11-20
+
+Crear, listar y abrir ejercicios de texto por tema queda aceptado por
+delegación. 69 pruebas backend, build y navegador correctos, con dos
+reinicios reales y regresión de M03. Se inicia M05 y queda pendiente el
+commit de M04. [Evidencia de M04](docs/modules/M04.md#aceptación-delegada--2026-11-20)
+
+## Aceptación delegada de M05 — 2026-11-20
+
+Respuesta editable como borrador en memoria por ejercicio y con aviso
+de recarga y cierre. Navegador, build, 69 pruebas backend y regresión M04
+correctos. M04–M05 quedan aceptados y sin commit. El guardado manual y la
+recuperación de intentos de M06 dependen de resolver R4 y de una autorización
+expresa. [Evidencia de M05](docs/modules/M05.md#aceptación-delegada--2026-11-20)
+· [Estado vigente](context.md#próxima-acción)
+
+## Autorización de M06 — 2026-11-21
+
+Guardado explícito de la respuesta, con copia de borrador recuperable
+por ejercicio tras recarga, cierre normal o fallo. Aceptación delegada
+según el recorrido A/B en la [ficha M06](docs/modules/M06.md).
+
+## Aceptación delegada de M06 — 2026-11-21
+
+El guion A/B pasó en Chromium con SQLite temporal. A siguió confirmada
+al recuperar el borrador B tras recarga, cierre normal y cierre forzado.
+Después de pulsar Guardar, B reemplazó A y persistió tras reiniciar la API.
+86 pruebas de backend, build y regresión M04 correctos. M06 sigue sin
+commit. La siguiente revisión aborda R3 y el alcance de M07. D11 queda
+pendiente para módulos con eventos automáticos.
+[Evidencia de M06](docs/modules/M06.md#aceptación-delegada--2026-11-21)
+
+## Aceptación delegada de M07 — 2026-11-21
+
+Cronómetro opcional por ejercicio, acumulación al reanudar y recuperación
+en pausa tras recarga, cierre normal y cierre forzado. Pasaron el guion
+M07, la regresión M06, el build y 100 pruebas backend. Guardar la respuesta
+dejó intacto el acumulado. M07 sigue sin commit. M08 requiere revisar
+R11–R12, acordar su alcance y recibir autorización. D11 queda pendiente.
+[Evidencia de M07](docs/modules/M07.md#aceptación-delegada--2026-11-21)
+
+## Aceptación delegada de M08 — 2026-11-21
+
+Completitud manual y autoevaluación opcional persistentes por ejercicio.
+El guion validó que se puede completar sin respuesta ni valoración, el
+reinicio conservó la procedencia y las dos acciones preservaron respuesta,
+borrador y tiempo. Pasaron la suite backend de 113 pruebas, el build y la
+regresión de M07. M09 y el commit de M08 requieren autorización expresa.
+R12b y D11 siguen pendientes.
+[Evidencia de M08](docs/modules/M08.md#aceptación-delegada--2026-11-21)

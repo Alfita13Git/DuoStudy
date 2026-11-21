@@ -1,5 +1,10 @@
 # Revisión y preparación local — 2026-11-12
 
+Documento histórico de preparación. A fecha del 2026-11-20, M01 está cerrado
+en `5c0f161`, M02 y su refinamiento en `7cd0e28` y M03 en `1a7cd37`.
+Los bloqueos y pasos de este documento corresponden a la preparación
+del 2026-11-12. [Estado de continuidad](../context.md)
+
 ## Revisión inicial: documentación y bloqueos de M01
 
 Leídos `architecture_and_requirements.md`, `context.md` y `roadmap.md` completos. No se encontraron contradicciones funcionales que impidan el catálogo inicial.
