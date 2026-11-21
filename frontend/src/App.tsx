@@ -6,6 +6,8 @@ import { BookIcon } from './icons'
 import { AppShell } from './AppShell'
 import { TopicsPage } from './TopicsPage'
 import { RouteProblemPage } from './RouteProblemPage'
+import { ExercisesPage } from './ExercisesPage'
+import { ExerciseDetailPage } from './ExerciseDetailPage'
 
 function CatalogPage() {
   const [subjects, setSubjects] = useState<Subject[]>([])
@@ -115,15 +117,25 @@ function CatalogPage() {
   </AppShell>
 }
 
-type Route = { kind: 'catalog' } | { kind: 'subject'; id: number } | { kind: 'invalid'; hash: string }
+type Route =
+  | { kind: 'catalog' }
+  | { kind: 'subject'; subjectId: number }
+  | { kind: 'topic'; subjectId: number; topicId: number }
+  | { kind: 'exercise'; subjectId: number; topicId: number; exerciseId: number }
+  | { kind: 'invalid'; hash: string }
 
 function routeFromHash(): Route {
   const hash = window.location.hash
   if (!hash || hash === '#asignaturas') return { kind: 'catalog' }
-  const match = /^#asignaturas\/([1-9]\d*)$/.exec(hash)
+  const match = /^#asignaturas\/([1-9]\d*)(?:\/temas\/([1-9]\d*)(?:\/ejercicios\/([1-9]\d*))?)?$/.exec(hash)
   if (!match) return { kind: 'invalid', hash }
-  const id = Number(match[1])
-  return Number.isSafeInteger(id) ? { kind: 'subject', id } : { kind: 'invalid', hash }
+
+  const ids = match.slice(1).filter(Boolean).map(Number)
+  if (!ids.every(Number.isSafeInteger)) return { kind: 'invalid', hash }
+  const [subjectId, topicId, exerciseId] = ids
+  if (exerciseId !== undefined) return { kind: 'exercise', subjectId, topicId, exerciseId }
+  if (topicId !== undefined) return { kind: 'topic', subjectId, topicId }
+  return { kind: 'subject', subjectId }
 }
 
 export default function App() {
@@ -133,6 +145,21 @@ export default function App() {
     window.addEventListener('hashchange', onHashChange)
     return () => window.removeEventListener('hashchange', onHashChange)
   }, [])
-  if (route.kind === 'invalid') return <RouteProblemPage key={route.hash} kind="invalid-address" />
-  return route.kind === 'catalog' ? <CatalogPage /> : <TopicsPage key={route.id} subjectId={route.id} />
+  switch (route.kind) {
+    case 'invalid':
+      return <RouteProblemPage key={route.hash} kind="invalid-address" />
+    case 'catalog':
+      return <CatalogPage />
+    case 'subject':
+      return <TopicsPage key={route.subjectId} subjectId={route.subjectId} />
+    case 'topic':
+      return <ExercisesPage key={[route.subjectId, route.topicId].join('/')} subjectId={route.subjectId} topicId={route.topicId} />
+    case 'exercise':
+      return <ExerciseDetailPage
+        key={[route.subjectId, route.topicId, route.exerciseId].join('/')}
+        subjectId={route.subjectId}
+        topicId={route.topicId}
+        exerciseId={route.exerciseId}
+      />
+  }
 }

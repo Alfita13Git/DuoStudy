@@ -1,19 +1,43 @@
 from collections.abc import Iterator
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
+from sqlalchemy import literal, select, update
+from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.orm import Session, load_only
 
-from app.db.models import LOCAL_USER_ID, Asignatura, Tema
+from app.db.models import (
+    LOCAL_USER_ID, MAX_SAFE_INTEGER, Asignatura, DominioEvaluado, Ejercicio,
+    ProgresoEjercicio, RespuestaEjercicio, SesionEjercicio, Tema,
+)
 
 router = APIRouter(prefix="/asignaturas", tags=["asignaturas"])
+TOPIC_PATH = "/{asignatura_id}/temas/{tema_id}"
+EXERCISES_PATH = TOPIC_PATH + "/ejercicios"
+EXERCISE_PATH = EXERCISES_PATH + "/{ejercicio_id}"
+ANSWER_PATH = EXERCISE_PATH + "/respuesta"
+TIMER_PATH = EXERCISE_PATH + "/cronometro"
+PROGRESS_PATH = EXERCISE_PATH + "/progreso"
+RequiredName = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1)]
+
+
+def require_valid_text(value: str) -> str:
+    if "\x00" in value:
+        raise ValueError("El texto no puede contener el carácter nulo.")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError("El texto debe contener Unicode válido.") from error
+    return value
+
+
+ExerciseText = Annotated[str, StringConstraints(strict=True), AfterValidator(require_valid_text)]
 
 
 class CrearAsignatura(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    nombre: Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1)]
+    nombre: RequiredName
 
     @field_validator("nombre")
     @classmethod
@@ -40,13 +64,70 @@ class TemaPublico(BaseModel):
     nombre: str
 
 
+class CrearEjercicio(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    titulo: Annotated[RequiredName, AfterValidator(require_valid_text)]
+    enunciado: ExerciseText
+
+    @field_validator("enunciado")
+    @classmethod
+    def require_statement_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("El enunciado debe contener texto.")
+        return value
+
+
+class EjercicioResumen(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    tema_id: int
+    titulo: str
+
+
+class EjercicioPublico(EjercicioResumen):
+    enunciado: str
+
+
+class EscribirRespuesta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    texto: ExerciseText
+    revision: Annotated[int, Field(strict=True, ge=0, le=2**63 - 2)]
+
+
+class EstadoRespuesta(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    borrador: str | None
+    confirmada: str | None
+    revision: int
+
+
+NonNegativeSafeInteger = Annotated[int, Field(strict=True, ge=0, le=MAX_SAFE_INTEGER)]
+
+
+class EstadoCronometro(BaseModel):
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+    acumulado_ms: NonNegativeSafeInteger
+    revision: NonNegativeSafeInteger
+
+
+class EscribirAutoevaluacion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dominio: DominioEvaluado
+
+
+class EstadoProgreso(BaseModel):
+    completado: bool
+    dominio: DominioEvaluado | None
+    procedencia: Literal["autoevaluacion"] | None
+
+
 def get_session(request: Request) -> Iterator[Session]:
     with Session(request.app.state.engine) as session:
         yield session
 
 
 DatabaseSession = Annotated[Session, Depends(get_session)]
-SubjectId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+CatalogId = Annotated[int, Path(ge=1, le=2**63 - 1)]
 
 
 @router.post("", response_model=AsignaturaPublica, status_code=status.HTTP_201_CREATED)
@@ -83,12 +164,12 @@ def require_subject(session: Session, asignatura_id: int) -> Asignatura:
 
 
 @router.get("/{asignatura_id}", response_model=AsignaturaPublica)
-def consultar_asignatura(asignatura_id: SubjectId, session: DatabaseSession) -> Asignatura:
+def consultar_asignatura(asignatura_id: CatalogId, session: DatabaseSession) -> Asignatura:
     return require_subject(session, asignatura_id)
 
 
 @router.get("/{asignatura_id}/temas", response_model=list[TemaPublico])
-def listar_temas(asignatura_id: SubjectId, session: DatabaseSession) -> list[Tema]:
+def listar_temas(asignatura_id: CatalogId, session: DatabaseSession) -> list[Tema]:
     require_subject(session, asignatura_id)
     return list(session.scalars(
         select(Tema).where(Tema.asignatura_id == asignatura_id).order_by(Tema.id)
@@ -96,7 +177,7 @@ def listar_temas(asignatura_id: SubjectId, session: DatabaseSession) -> list[Tem
 
 
 @router.post("/{asignatura_id}/temas", response_model=TemaPublico, status_code=201)
-def crear_tema(asignatura_id: SubjectId, body: CrearTema, session: DatabaseSession) -> TemaPublico:
+def crear_tema(asignatura_id: CatalogId, body: CrearTema, session: DatabaseSession) -> TemaPublico:
     with session.begin():
         require_subject(session, asignatura_id)
         tema = Tema(asignatura_id=asignatura_id, nombre=body.nombre)
@@ -104,3 +185,279 @@ def crear_tema(asignatura_id: SubjectId, body: CrearTema, session: DatabaseSessi
         session.flush()
         response = TemaPublico.model_validate(tema)
     return response
+
+
+def require_topic(session: Session, asignatura_id: int, tema_id: int) -> Tema:
+    require_subject(session, asignatura_id)
+    tema = session.scalar(
+        select(Tema).where(Tema.id == tema_id, Tema.asignatura_id == asignatura_id)
+    )
+    if tema is None:
+        raise HTTPException(status_code=404, detail="El tema no existe en esta asignatura.")
+    return tema
+
+
+@router.get(TOPIC_PATH, response_model=TemaPublico)
+def consultar_tema(asignatura_id: CatalogId, tema_id: CatalogId, session: DatabaseSession) -> Tema:
+    return require_topic(session, asignatura_id, tema_id)
+
+
+@router.get(EXERCISES_PATH, response_model=list[EjercicioResumen])
+def listar_ejercicios(
+    asignatura_id: CatalogId, tema_id: CatalogId, session: DatabaseSession
+) -> list[Ejercicio]:
+    require_topic(session, asignatura_id, tema_id)
+    return list(session.scalars(
+        select(Ejercicio)
+        .options(load_only(Ejercicio.id, Ejercicio.tema_id, Ejercicio.titulo))
+        .where(Ejercicio.tema_id == tema_id)
+        .order_by(Ejercicio.id)
+    ))
+
+
+@router.post(EXERCISES_PATH, response_model=EjercicioPublico, status_code=status.HTTP_201_CREATED)
+def crear_ejercicio(
+    asignatura_id: CatalogId, tema_id: CatalogId, body: CrearEjercicio, session: DatabaseSession
+) -> EjercicioPublico:
+    with session.begin():
+        require_topic(session, asignatura_id, tema_id)
+        ejercicio = Ejercicio(tema_id=tema_id, titulo=body.titulo, enunciado=body.enunciado)
+        session.add(ejercicio)
+        session.flush()
+        response = EjercicioPublico.model_validate(ejercicio)
+    return response
+
+
+def require_exercise(
+    session: Session, asignatura_id: int, tema_id: int, ejercicio_id: int
+) -> Ejercicio:
+    require_topic(session, asignatura_id, tema_id)
+    ejercicio = session.scalar(
+        select(Ejercicio).where(Ejercicio.id == ejercicio_id, Ejercicio.tema_id == tema_id)
+    )
+    if ejercicio is None:
+        raise HTTPException(status_code=404, detail="El ejercicio no existe en este tema.")
+    return ejercicio
+
+
+@router.get(EXERCISE_PATH, response_model=EjercicioPublico)
+def consultar_ejercicio(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId, session: DatabaseSession
+) -> Ejercicio:
+    return require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+
+
+@router.get(ANSWER_PATH, response_model=EstadoRespuesta)
+def consultar_respuesta(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    response: Response, session: DatabaseSession,
+) -> EstadoRespuesta:
+    require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+    response.headers["Cache-Control"] = "no-store"
+    respuesta = session.get(RespuestaEjercicio, ejercicio_id)
+    if respuesta is None:
+        return EstadoRespuesta(borrador=None, confirmada=None, revision=0)
+    return EstadoRespuesta.model_validate(respuesta)
+
+
+def owned_exercise_ids(asignatura_id: int, tema_id: int, ejercicio_id: int):
+    return (
+        select(Ejercicio.id)
+        .join(Tema, Tema.id == Ejercicio.tema_id)
+        .join(Asignatura, Asignatura.id == Tema.asignatura_id)
+        .where(
+            Ejercicio.id == ejercicio_id, Tema.id == tema_id,
+            Asignatura.id == asignatura_id, Asignatura.usuario_id == LOCAL_USER_ID,
+        )
+    )
+
+
+def escribir_respuesta(
+    session: Session, asignatura_id: int, tema_id: int, ejercicio_id: int,
+    revision: int, changes: dict[str, str | None],
+) -> EstadoRespuesta:
+    eligible = owned_exercise_ids(asignatura_id, tema_id, ejercicio_id)
+    # The first statement checks ownership and revision inside the write.
+    # A preceding read could prevent concurrent SQLite transactions from upgrading.
+    if revision == 0:
+        statement = (
+            insert(RespuestaEjercicio)
+            .from_select(
+                ["ejercicio_id", "borrador", "confirmada", "revision"],
+                eligible.with_only_columns(
+                    Ejercicio.id, literal(changes.get("borrador")),
+                    literal(changes.get("confirmada")), literal(1),
+                ),
+            )
+            .on_conflict_do_nothing(index_elements=[RespuestaEjercicio.ejercicio_id])
+        )
+    else:
+        statement = (
+            update(RespuestaEjercicio)
+            .where(
+                RespuestaEjercicio.ejercicio_id == ejercicio_id,
+                RespuestaEjercicio.revision == revision,
+                eligible.exists(),
+            )
+            .values(**changes, revision=revision + 1)
+        )
+    with session.begin():
+        changed = session.execute(statement.returning(
+            RespuestaEjercicio.borrador, RespuestaEjercicio.confirmada, RespuestaEjercicio.revision,
+        )).mappings().one_or_none()
+        if changed is None:
+            require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+            raise HTTPException(status_code=409, detail="La respuesta cambió. Consulta el estado más reciente.")
+        saved = EstadoRespuesta.model_validate(changed)
+    return saved
+
+
+@router.put(ANSWER_PATH + "/borrador", response_model=EstadoRespuesta)
+def guardar_borrador(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    body: EscribirRespuesta, session: DatabaseSession,
+) -> EstadoRespuesta:
+    return escribir_respuesta(
+        session, asignatura_id, tema_id, ejercicio_id, body.revision, {"borrador": body.texto}
+    )
+
+
+@router.put(ANSWER_PATH + "/confirmada", response_model=EstadoRespuesta)
+def confirmar_respuesta(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    body: EscribirRespuesta, session: DatabaseSession,
+) -> EstadoRespuesta:
+    return escribir_respuesta(
+        session, asignatura_id, tema_id, ejercicio_id, body.revision,
+        {"confirmada": body.texto, "borrador": None},
+    )
+
+
+@router.get(TIMER_PATH, response_model=EstadoCronometro)
+def consultar_cronometro(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    response: Response, session: DatabaseSession,
+) -> EstadoCronometro:
+    require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+    response.headers["Cache-Control"] = "no-store"
+    timer = session.get(SesionEjercicio, ejercicio_id)
+    if timer is None:
+        return EstadoCronometro(acumulado_ms=0, revision=0)
+    return EstadoCronometro.model_validate(timer)
+
+
+@router.put(TIMER_PATH, response_model=EstadoCronometro)
+def guardar_cronometro(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    body: EstadoCronometro, session: DatabaseSession,
+) -> EstadoCronometro:
+    eligible = owned_exercise_ids(asignatura_id, tema_id, ejercicio_id)
+    # Check ownership and revision within the first write, as for answers.
+    if body.revision == 0:
+        statement = (
+            insert(SesionEjercicio)
+            .from_select(
+                ["ejercicio_id", "acumulado_ms", "revision"],
+                eligible.with_only_columns(Ejercicio.id, literal(body.acumulado_ms), literal(1)),
+            )
+            .on_conflict_do_nothing(index_elements=[SesionEjercicio.ejercicio_id])
+        )
+    else:
+        statement = (
+            update(SesionEjercicio)
+            .where(
+                SesionEjercicio.ejercicio_id == ejercicio_id,
+                SesionEjercicio.revision == body.revision,
+                SesionEjercicio.revision < MAX_SAFE_INTEGER,
+                SesionEjercicio.acumulado_ms <= body.acumulado_ms,
+                eligible.exists(),
+            )
+            .values(acumulado_ms=body.acumulado_ms, revision=body.revision + 1)
+        )
+    with session.begin():
+        changed = session.execute(statement.returning(
+            SesionEjercicio.acumulado_ms, SesionEjercicio.revision,
+        )).mappings().one_or_none()
+        if changed is None:
+            require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+            raise HTTPException(
+                status_code=409,
+                detail="El cronómetro no admite este cambio. Consulta el estado más reciente.",
+            )
+        saved = EstadoCronometro.model_validate(changed)
+    return saved
+
+
+def estado_progreso(completado: bool, dominio: DominioEvaluado | None) -> EstadoProgreso:
+    return EstadoProgreso(
+        completado=completado,
+        dominio=dominio,
+        procedencia="autoevaluacion" if dominio is not None else None,
+    )
+
+
+@router.get(PROGRESS_PATH, response_model=EstadoProgreso)
+def consultar_progreso(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    response: Response, session: DatabaseSession,
+) -> EstadoProgreso:
+    require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+    response.headers["Cache-Control"] = "no-store"
+    progreso = session.get(ProgresoEjercicio, ejercicio_id)
+    if progreso is None:
+        return estado_progreso(False, None)
+    return estado_progreso(progreso.completado, progreso.autoevaluacion)
+
+
+def escribir_progreso(
+    session: Session, asignatura_id: int, tema_id: int, ejercicio_id: int,
+    changes: dict[str, bool | DominioEvaluado],
+) -> EstadoProgreso:
+    eligible = owned_exercise_ids(asignatura_id, tema_id, ejercicio_id)
+    statement = (
+        insert(ProgresoEjercicio)
+        .from_select(
+            ["ejercicio_id", "completado", "autoevaluacion"],
+            eligible.with_only_columns(
+                Ejercicio.id,
+                literal(changes.get("completado", False)),
+                literal(changes.get("autoevaluacion")),
+            ),
+        )
+        .on_conflict_do_update(index_elements=[ProgresoEjercicio.ejercicio_id], set_=changes)
+    )
+    with session.begin():
+        changed = session.execute(statement.returning(
+            ProgresoEjercicio.completado, ProgresoEjercicio.autoevaluacion,
+        )).one_or_none()
+        if changed is None:
+            raise HTTPException(status_code=404, detail="El ejercicio no existe en este tema.")
+        saved = estado_progreso(changed.completado, changed.autoevaluacion)
+    return saved
+
+
+async def require_no_body(request: Request) -> None:
+    if await request.body():
+        raise HTTPException(status_code=422, detail="Esta acción no admite un cuerpo.")
+
+
+@router.put(
+    PROGRESS_PATH + "/completado", response_model=EstadoProgreso,
+    dependencies=[Depends(require_no_body)],
+)
+def completar_ejercicio(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId, session: DatabaseSession,
+) -> EstadoProgreso:
+    return escribir_progreso(
+        session, asignatura_id, tema_id, ejercicio_id, {"completado": True}
+    )
+
+
+@router.put(PROGRESS_PATH + "/autoevaluacion", response_model=EstadoProgreso)
+def guardar_autoevaluacion(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    body: EscribirAutoevaluacion, session: DatabaseSession,
+) -> EstadoProgreso:
+    return escribir_progreso(
+        session, asignatura_id, tema_id, ejercicio_id, {"autoevaluacion": body.dominio}
+    )

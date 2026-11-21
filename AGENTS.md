@@ -6,7 +6,7 @@
 - Las instrucciones más recientes del usuario prevalecen. Conservar las instrucciones existentes al actualizar este archivo.
 - Respetar los estados C (confirmado), H (histórico congelado), P (propuesta) y D (pendiente). No convertir propuestas en decisiones aprobadas ni inventar los textos originales de R1–R14. R6 está eliminado.
 - El agente lleva el desarrollo y las comprobaciones. El usuario decide sobre producto y alcance. Resolver y documentar las decisiones técnicas rutinarias dentro del alcance autorizado.
-- M01 está cerrado en `5c0f161`. M02 y su refinamiento están cerrados en `7cd0e28`. M03 quedó aceptado por delegación y cerrado en Git local el 2026-11-20. Consultar el alcance siguiente en `context.md`.
+- M01 está cerrado en `5c0f161`, M02 y su refinamiento en `7cd0e28` y M03 en `1a7cd37`. M04–M08 están aceptados por delegación, con M08 limitado a completar y autoevaluar un ejercicio. Consultar el estado en `context.md`.
 - Stack aprobado para M01–M03: Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest para backend; React, TypeScript y Vite para frontend de M02/M03. Las demás tecnologías conservan su estado P.
 - Historial de autorizaciones (las restricciones previas se leen en su fecha, no como estado vigente): Encargo inicial: preparar sin implementar ni publicar. Actualización autorizada el 2026-11-12: preparación aprobada e implementación exclusiva de M01 con Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. El resto de tecnologías conserva su estado P. La restricción inicial de no avanzar a M02 quedó sustituida por la autorización posterior: M01 aceptado y cerrado en `5c0f161`; M02 autorizado con React, TypeScript y Vite, retomado el 2026-11-15. Implementar solo pantalla de listado/creación/selección, estados y validación. No publicar, avanzar a M03 ni hacer commit de M02 hasta su aceptación.
 
@@ -61,6 +61,49 @@ El usuario delega en Codex la aceptación de M03 y de los módulos cuya
 implementación autorice expresamente. M03 quedó aceptado por delegación tras
 verificar el recorrido funcional y las comprobaciones técnicas.
 [Guía de aceptación](docs/acceptance/M03.md) · [Evidencia de M03](docs/evidence/M03.md)
+
+## Autorización de M04 y M05 — 2026-11-20 (histórico)
+
+El usuario autorizó el commit local exclusivo de M03 (realizado en
+`1a7cd37`) y la implementación de M04 y M05 según sus fichas y el roadmap.
+M04 debe aceptarse antes de implementar M05. La delegación para aceptar
+ambos se conserva. Ante una duda de producto, aislar el trabajo afectado
+y continuar los frentes autorizados. M06 queda pendiente de resolver R4
+y recibir autorización. Los commits de M04/M05 y la publicación no están
+autorizados.
+
+## Decisión de R4 y autorización de M06 — 2026-11-21
+
+Conservar automáticamente el último borrador disponible por ejercicio y
+recuperarlo tras recargar, cerrar normalmente o sufrir un fallo. Identificarlo
+como borrador. Solo **Guardar** confirma la respuesta y reemplaza la anterior.
+M06 reutiliza el stack existente. La aceptación delegada exige comprobar
+A confirmada y B como borrador tras los tres escenarios de cierre y B
+confirmada tras otro reinicio después de pulsar Guardar.
+D11 se conserva pendiente para los módulos con eventos automáticos.
+Los módulos posteriores, el commit de M04/M05/M06 y la publicación requieren
+autorización expresa.
+
+## Decisión de R3 y autorización de M07 — 2026-11-21
+
+El cronómetro de la sesión del ejercicio abierto es opcional. Permite iniciar,
+pausar y reanudar. Recupera en pausa el último acumulado conservado tras
+recarga, reapertura o fallo. El tiempo fuera de la app queda excluido.
+El cronómetro solo afecta al tiempo de sesión. Guardar conserva el
+comportamiento de M06 y D11 sigue pendiente. Comprobar acumulación, recuperación,
+aislamiento por ejercicio y regresión de M06 antes de aceptar M07.
+La autorización no incluye M08, commits ni publicación.
+
+## Decisión de R11 y R12a y autorización de M08 — 2026-11-21
+
+Se puede marcar manualmente un ejercicio como completado, también si la
+respuesta se hizo en papel. La valoración es opcional e independiente.
+Parte de «Sin valorar» y permite «Lo domino» o «Aún no lo domino». Debe
+mostrarse su procedencia «Autoevaluación». Verificar persistencia,
+aislamiento y conservación de respuesta confirmada, borrador y tiempo.
+R12a se limita a esa procedencia. R12b queda pendiente para referencias
+adjuntas en correcciones, y D11 para los módulos con eventos automáticos.
+Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Autorizaciones permanentes
 

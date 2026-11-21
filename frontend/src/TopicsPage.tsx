@@ -143,7 +143,14 @@ export function TopicsPage({ subjectId }: { subjectId: number }) {
             </div>}
             {topics.length > 0 && <ul className="topic-list">{topics.map((topic, index) => <li key={topic.id}>
               <span className="topic-number" aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-              <div><h3>{topic.nombre}</h3></div>
+              <div>
+                <h3>{topic.nombre}</h3>
+                <a
+                  className="text-button"
+                  href={'#asignaturas/' + subjectId + '/temas/' + topic.id}
+                  aria-label={'Abrir ejercicios de ' + topic.nombre}
+                >Abrir ejercicios</a>
+              </div>
             </li>)}</ul>}
           </>}
         </section>

@@ -18,15 +18,46 @@ def test_empty_migration_and_repeated_upgrade_preserve_data(tmp_path):
     assert upgrade_database(path) == path
     engine = make_engine(path)
     try:
-        assert set(inspect(engine).get_table_names()) == {"usuarios", "asignaturas", "temas", "alembic_version"}
+        assert set(inspect(engine).get_table_names()) == {
+            "usuarios", "asignaturas", "temas", "ejercicios", "respuestas_ejercicio",
+            "sesiones_ejercicio", "progreso_ejercicio", "alembic_version",
+        }
         with engine.begin() as connection:
             assert connection.exec_driver_sql("SELECT id, nombre FROM usuarios").all() == [(1, "Perfil local")]
-            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0002_temas"
+            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0006_progreso_ejercicio"
             connection.exec_driver_sql("INSERT INTO asignaturas (usuario_id, nombre) VALUES (1, 'Persistente')")
+            connection.exec_driver_sql("INSERT INTO temas (asignatura_id, nombre) VALUES (1, 'Tema')")
+            connection.exec_driver_sql(
+                "INSERT INTO ejercicios (tema_id, titulo, enunciado) VALUES (1, 'Ejercicio', 'Enunciado')"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO respuestas_ejercicio (ejercicio_id, borrador, confirmada, revision) "
+                "VALUES (1, 'B', 'A', 2)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO sesiones_ejercicio (ejercicio_id, acumulado_ms, revision) "
+                "VALUES (1, 2500, 1)"
+            )
+            connection.exec_driver_sql(
+                "INSERT INTO progreso_ejercicio (ejercicio_id, completado, autoevaluacion) "
+                "VALUES (1, 1, 'lo_domino')"
+            )
         upgrade_database(path)
         with engine.connect() as connection:
             assert connection.exec_driver_sql("SELECT id, usuario_id, nombre FROM asignaturas").all() == [(1, 1, "Persistente")]
             assert connection.exec_driver_sql("SELECT count(*) FROM usuarios").scalar_one() == 1
+            assert connection.exec_driver_sql("SELECT id, tema_id, titulo, enunciado FROM ejercicios").all() == [
+                (1, 1, "Ejercicio", "Enunciado"),
+            ]
+            assert connection.exec_driver_sql(
+                "SELECT ejercicio_id, borrador, confirmada, revision FROM respuestas_ejercicio"
+            ).all() == [(1, "B", "A", 2)]
+            assert connection.exec_driver_sql(
+                "SELECT ejercicio_id, acumulado_ms, revision FROM sesiones_ejercicio"
+            ).all() == [(1, 2500, 1)]
+            assert connection.exec_driver_sql(
+                "SELECT ejercicio_id, completado, autoevaluacion FROM progreso_ejercicio"
+            ).all() == [(1, 1, "lo_domino")]
             # Check ORM metadata against the migration, not create_all().
             config = migration_config()
             config.attributes["connection"] = connection

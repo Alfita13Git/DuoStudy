@@ -1,13 +1,16 @@
 # DuoStudy — Arquitectura y requisitos
 
 Fecha de consolidación original: 2026-11-09.
-Estado revisado el 2026-11-20. M01 está aceptado y cerrado en `5c0f161`.
-M02 y su refinamiento están aceptados y cerrados en `7cd0e28`. M03 está
-aceptado por delegación y cerrado en Git local el 2026-11-20.
-[Evidencia de M03](docs/evidence/M03.md)
+Estado revisado el 2026-11-21. M01 está aceptado y cerrado en `5c0f161`.
+M02 y su refinamiento están cerrados en `7cd0e28`. M03 está cerrado en
+`1a7cd37`. M04 y M05 se aceptaron por delegación.
+M06 se aceptó por delegación conforme a la política de R4 para su alcance.
+M07 se aceptó por delegación conforme al alcance de R3 confirmado para este módulo.
+M08 se aceptó por delegación conforme al alcance acordado de R11 y R12a.
+[Estado vigente](context.md)
 
-La especificación global conserva sus estados C/H/P/D; la aprobación del stack
-para M01–M03 no aprueba funcionalidades o tecnologías de módulos futuros.
+La especificación global conserva sus estados C/H/P/D. M04–M08
+reutilizan el stack existente para el alcance autorizado en sus fichas.
 
 ## 1. Autoridad y estados
 
@@ -506,6 +509,11 @@ React + TypeScript + Vite para M02, retomado el 2026-11-15. M03 autorizado
 posteriormente con este frontend y el backend/persistencia/migraciones/pruebas
 ya aprobados; limitado a temas por asignatura.
 
+Autorización del 2026-11-20 para M04 y M05. Se reutiliza el stack para los
+ejercicios de texto y el borrador de respuesta en memoria. Su implantación
+concreta figura en las [fichas de M04](docs/modules/M04.md) y
+[M05](docs/modules/M05.md). Los modelos de guardado y progreso siguen en P.
+
 Arquitectura: monolito modular local.
 
 - Frontend de M02/M03 [C]: React + TypeScript + Vite.
@@ -550,15 +558,41 @@ Separación de módulos:
 
 - Exportación e importación.
 
+### Completitud y autoevaluación
+
+[C, 2026-11-21, alcance M08] Se puede marcar un ejercicio como completado
+manualmente incluso sin respuesta guardada. La valoración del dominio
+empieza en «Sin valorar» y permite «Lo domino» o «Aún no lo domino».
+Completar conserva la valoración. Se muestra la procedencia «Autoevaluación»
+para la valoración elegida. Por ejercicio se conservan independientemente
+la completitud, la valoración, la respuesta, el borrador y el tiempo.
+R12a en M08 identifica solo la autoevaluación. R12b sigue pendiente para
+correcciones con referencias adjuntas y D11 para eventos automáticos.
+[Ficha de M08](docs/modules/M08.md)
+
+### Cronómetro de estudio
+
+[C, 2026-11-21, alcance M07] El cronómetro opcional del ejercicio abierto
+permite iniciar, pausar y reanudar el tiempo de su sesión. Al recargar o
+reabrir, también tras un cierre inesperado, recupera el último acumulado
+conservado y queda pausado. Excluye el tiempo fuera de la app. Guardar
+sigue siendo la acción que confirma la respuesta. D11 sigue pendiente.
+[Ficha de M07](docs/modules/M07.md)
+
 ### Guardado manual
 Separar borrador de progreso confirmado.
+
+[C, 2026-11-21, alcance M06] Conservar automáticamente un borrador
+recuperable por ejercicio. Mostrarlo como borrador y recuperar la última
+copia disponible tras cerrar normalmente, recargar o sufrir un fallo.
+Solo pulsar Guardar confirma la respuesta y reemplaza la versión anterior.
+[Ficha de M06](docs/modules/M06.md)
 
 [P] Al guardar un estudio, confirmar conjuntamente intento,
 actividad y efectos derivados.
 
-[D] Recuperar el texto completo de R4 y acordar cómo persisten los
-eventos temporales automáticos sin convertir el guardado del estudio
-en un autoguardado no solicitado.
+[D] Recuperar el texto histórico completo de R4. D11 se resolverá en los
+módulos que generen eventos automáticos, según la decisión del 2026-11-21.
 
 ### Integración de IA
 Definir una interfaz de proveedor independiente del estudio.

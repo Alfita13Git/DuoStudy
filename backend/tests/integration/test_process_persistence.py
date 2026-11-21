@@ -66,6 +66,8 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
         creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
     )
     assert migration.returncode == 0, migration.stdout + migration.stderr
+    answer_a = "  Solución A\r\n"
+    answer_b = "\tSolución B\n  "
     with running_server(tmp_path, "primero", environment) as (client, url, first_pid):
         assert client.get(url).json() == []
         response = client.post(url, json={"nombre": "Álgebra"})
@@ -84,6 +86,54 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
         assert client.post(first_topics, json={"nombre": "   "}).status_code == 422
         assert client.get(first_topics).json() == [first_topic.json()]
         assert client.get(second_topics).json() == [second_topic.json()]
+        first_exercises = f"{first_topics}/{first_topic.json()['id']}/ejercicios"
+        second_exercises = f"{second_topics}/{second_topic.json()['id']}/ejercicios"
+        first_input = {"titulo": "Determinantes", "enunciado": "  Calcula:\r\n\t|a|\n "}
+        second_input = {"titulo": "Fechas", "enunciado": "  Ordena las épocas.\n\n"}
+        first_response = client.post(first_exercises, json=first_input)
+        second_response = client.post(second_exercises, json=second_input)
+        assert first_response.status_code == second_response.status_code == 201
+        first_saved_exercise = first_response.json()
+        second_saved_exercise = second_response.json()
+        assert first_saved_exercise["enunciado"] == first_input["enunciado"]
+        assert second_saved_exercise["enunciado"] == second_input["enunciado"]
+        exercise_url = f"{first_exercises}/{first_saved_exercise['id']}"
+        answer_url = exercise_url + "/respuesta"
+        timer_url = exercise_url + "/cronometro"
+        assert client.get(answer_url).json() == {"borrador": None, "confirmada": None, "revision": 0}
+        first_confirmation = client.put(
+            f"{answer_url}/confirmada", json={"texto": answer_a, "revision": 0}
+        )
+        assert first_confirmation.status_code == 200
+        assert first_confirmation.json() == {"borrador": None, "confirmada": answer_a, "revision": 1}
+        recovered_draft = client.put(f"{answer_url}/borrador", json={"texto": answer_b, "revision": 1})
+        assert recovered_draft.status_code == 200
+        assert recovered_draft.json() == {"borrador": answer_b, "confirmada": answer_a, "revision": 2}
+        initial_time = client.put(timer_url, json={"acumulado_ms": 2300, "revision": 0})
+        assert initial_time.status_code == 200
+        assert initial_time.json() == {"acumulado_ms": 2300, "revision": 1}
+        progress_url = exercise_url + "/progreso"
+        first_rating = client.put(f"{progress_url}/autoevaluacion", json={"dominio": "lo_domino"})
+        assert first_rating.status_code == 200
+        assert first_rating.json() == {
+            "completado": False, "dominio": "lo_domino", "procedencia": "autoevaluacion",
+        }
+        completed = client.put(f"{progress_url}/completado")
+        assert completed.status_code == 200
+        assert completed.json() == {**first_rating.json(), "completado": True}
+        assert client.get(answer_url).json() == recovered_draft.json()
+        assert client.get(timer_url).json() == initial_time.json()
+
+        paper_path = (
+            f"/{second_subject['id']}/temas/{second_topic.json()['id']}"
+            f"/ejercicios/{second_saved_exercise['id']}"
+        )
+        paper = client.put(f"{url}{paper_path}/progreso/completado")
+        assert paper.status_code == 200
+        assert paper.json() == {"completado": True, "dominio": None, "procedencia": None}
+        assert client.get(f"{url}{paper_path}/respuesta").json() == {
+            "borrador": None, "confirmada": None, "revision": 0,
+        }
 
     # Context exit waits for the first process to finish before starting another.
     with running_server(tmp_path, "segundo", environment) as (client, url, second_pid):
@@ -93,11 +143,64 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
         assert response.json() == [saved, second_subject]
         assert client.get(f"{url}/{saved['id']}/temas").json() == [first_topic.json()]
         assert client.get(f"{url}/{second_subject['id']}/temas").json() == [second_topic.json()]
+        # These paths must use the new process's port as well as the original IDs.
+        for subject, topic, exercise in (
+            (saved, first_topic.json(), first_saved_exercise),
+            (second_subject, second_topic.json(), second_saved_exercise),
+        ):
+            collection = f"{url}/{subject['id']}/temas/{topic['id']}/ejercicios"
+            assert client.get(collection).json() == [
+                {"id": exercise["id"], "tema_id": topic["id"], "titulo": exercise["titulo"]}
+            ]
+            detail = client.get(f"{collection}/{exercise['id']}")
+            assert detail.status_code == 200
+            assert detail.json() == exercise
+        exercise_path = f"/{saved['id']}/temas/{first_topic.json()['id']}/ejercicios/{first_saved_exercise['id']}"
+        answer_path = exercise_path + "/respuesta"
+        timer_path = exercise_path + "/cronometro"
+        progress_path = exercise_path + "/progreso"
+        assert client.get(url + progress_path).json() == completed.json()
+        assert client.get(f"{url}{paper_path}/progreso").json() == paper.json()
+        assert client.get(url + answer_path).json() == recovered_draft.json()
+        assert client.get(url + timer_path).json() == initial_time.json()
+        other_timer = (
+            f"{url}/{second_subject['id']}/temas/{second_topic.json()['id']}"
+            f"/ejercicios/{second_saved_exercise['id']}/cronometro"
+        )
+        assert client.get(other_timer).json() == {"acumulado_ms": 0, "revision": 0}
+        final_time = client.put(url + timer_path, json={"acumulado_ms": 4700, "revision": 1})
+        assert final_time.status_code == 200
+        assert final_time.json() == {"acumulado_ms": 4700, "revision": 2}
+        final_rating = client.put(
+            url + progress_path + "/autoevaluacion", json={"dominio": "aun_no_lo_domino"},
+        )
+        assert final_rating.status_code == 200
+        assert final_rating.json() == {
+            "completado": True, "dominio": "aun_no_lo_domino", "procedencia": "autoevaluacion",
+        }
+        assert client.get(url + answer_path).json() == recovered_draft.json()
+        assert client.get(url + timer_path).json() == final_time.json()
+        final_confirmation = client.put(
+            url + answer_path + "/confirmada", json={"texto": answer_b, "revision": 2}
+        )
+        assert final_confirmation.status_code == 200
+        assert final_confirmation.json() == {"borrador": None, "confirmada": answer_b, "revision": 3}
+
+    with running_server(tmp_path, "tercero", environment) as (client, url, third_pid):
+        assert third_pid not in (first_pid, second_pid)
+        assert client.get(url + answer_path).json() == final_confirmation.json()
+        assert client.get(url + timer_path).json() == final_time.json()
+        assert client.get(url + progress_path).json() == final_rating.json()
+        assert client.get(f"{url}{paper_path}/progreso").json() == paper.json()
 
     with sqlite3.connect(path) as connection:
         assert connection.execute("SELECT id, nombre FROM usuarios").fetchall() == [(1, "Perfil local")]
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
     record_property("first_pid", first_pid)
     record_property("second_pid", second_pid)
-    print(f"Persistencia HTTP: procesos {first_pid} -> {second_pid}; registro {saved!r}; "
-          f"temas separados {first_topic.json()!r}, {second_topic.json()!r}")
+    record_property("third_pid", third_pid)
+    print(f"Persistencia HTTP: procesos {first_pid} -> {second_pid} -> {third_pid}; registro {saved!r}; "
+          f"temas separados {first_topic.json()!r}, {second_topic.json()!r}; "
+          "ejercicios separados con enunciados íntegros y respuesta A/borrador B, "
+          "después respuesta B confirmada con cronómetro aislado de 2300 a 4700 ms; "
+          "completado y autoevaluación conservados, con otro ejercicio completado sin respuesta ni valoración")

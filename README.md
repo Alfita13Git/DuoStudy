@@ -1,4 +1,4 @@
-# DuoStudy — Asignaturas y temas
+# DuoStudy — Asignaturas, temas y ejercicios
 
 Backend local para un único perfil y creación/listado de asignaturas.
 M01 aceptado y cerrado en `5c0f161` el 2026-11-12. Evidencia reproducible
@@ -7,12 +7,16 @@ La preparación y el stack de M01 fueron aprobados el 2026-11-12.
 M02 añade una pantalla en español para crear, listar y seleccionar asignaturas.
 M02 y refinamiento aceptados y cerrados en `7cd0e28` el 2026-11-15.
 M03 permite crear y consultar temas por asignatura. Quedó aceptado por
-delegación y cerrado en Git local el 2026-11-20.
+delegación y cerrado en `1a7cd37`. M04 añade ejercicios de texto por tema.
+M05 añade el editor de borrador. M06 conserva su última copia y confirma
+la respuesta al pulsar **Guardar**. M07 añade un cronómetro opcional por
+ejercicio. M08 permite completar y autoevaluar un ejercicio por separado.
+M04–M08 se aceptaron por delegación.
 
 El recorrido de aceptación se puede reproducir con el arranque aislado, la
 parada y el reinicio descritos en la [guía de M03](docs/acceptance/M03.md).
 
-## Asignaturas y temas en Windows / PowerShell
+## Ejecutar en Windows / PowerShell
 
 Requisitos comprobados: Node **22.17.1**, npm **11.19.1** y el backend preparado
 según las instrucciones de este documento. `frontend/.node-version` fija la
@@ -22,7 +26,7 @@ Para una demostración con **datos temporales**, abrir dos terminales desde
 la raíz del proyecto. Primera terminal:
 
 ```powershell
-$env:DUOSTUDY_DB_PATH = Join-Path $env:TEMP ('DuoStudy-M03-' + [guid]::NewGuid().ToString() + '\duostudy.sqlite3')
+$env:DUOSTUDY_DB_PATH = Join-Path $env:TEMP ('DuoStudy-local-' + [guid]::NewGuid().ToString() + '\duostudy.sqlite3')
 Set-Location .\backend
 & .\.venv\Scripts\python.exe -m app.migrate
 & .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8765
@@ -56,10 +60,14 @@ El catálogo usa `#asignaturas` o una dirección sin hash. Una ruta mal formada
 encontrada**. Ambas ofrecen volver al catálogo; los reintentos de conexión se
 mantienen para fallos recuperables, sin mostrar el formulario en un 404.
 
-Si ya se usó M02, detener el backend y ejecutar de nuevo `python -m app.migrate`
-con el intérprete del entorno y la misma ruta de base antes de arrancarlo.
-La revisión `0002_temas` añade temas e índice sin sustituir perfil/asignaturas.
-La aplicación no aplica migraciones automáticamente.
+Si ya se usó una versión anterior, detener el backend y ejecutar de nuevo
+`python -m app.migrate` con el intérprete del entorno y la misma ruta de
+base antes de arrancarlo. `0002_temas` añade temas, `0003_ejercicios` añade
+ejercicios por tema, `0004_respuestas` añade las respuestas y borradores,
+`0005_sesiones_ejercicio` añade el tiempo de sesión y
+`0006_progreso_ejercicio` añade completitud y autoevaluación.
+Las revisiones preservan los datos existentes.
+La aplicación requiere este paso explícito antes de arrancar.
 
 Ante un fallo de conexión se conserva el texto del formulario y el último
 listado conocido. Reintentar la lectura antes de crear otra asignatura. Si
@@ -80,7 +88,7 @@ su valor predeterminado es `http://127.0.0.1:8000`. Se puede configurar en
 `frontend/.env.local` copiando `.env.example`. Los proxies de desarrollo y
 vista previa envían `/api/*` a las rutas correspondientes del backend.
 Un alojamiento estático de `dist/` necesitaría su propio proxy; no se incluye
-publicación ni configuración de producción en el alcance local M01–M03.
+publicación ni configuración de producción en el alcance local vigente.
 
 Detener cada servidor con `Ctrl+C`. Conservar `DUOSTUDY_DB_PATH` en la primera
 terminal permite reiniciar sobre la misma base temporal. Para usar después
@@ -89,6 +97,30 @@ No iniciar una segunda demostración en los mismos puertos mientras siga activa.
 
 Evidencia y protocolo de navegador: [docs/evidence/M02.md](docs/evidence/M02.md).
 Temas y pruebas de M03: [docs/evidence/M03.md](docs/evidence/M03.md).
+
+## Ejercicios y borrador
+
+En una asignatura, elige **Abrir temas** y después **Abrir ejercicios** en
+uno de sus temas. Crea un ejercicio con título y enunciado. Abre el enlace
+del ejercicio para leer su enunciado o escribir en **Tu respuesta**.
+El editor conserva automáticamente una copia por ejercicio. Cuando indica
+**Borrador recuperable**, esa copia se puede recuperar al recargar o reabrir
+la aplicación. La sección **Respuesta confirmada** muestra la última versión
+guardada explícitamente. Pulsa **Guardar** para reemplazarla por el texto
+actual del editor.
+[Contrato de M04](docs/modules/M04.md) · [Política y pruebas de M06](docs/modules/M06.md)
+
+En el detalle, usa **Iniciar** para contar tiempo, **Pausar** para detenerlo
+y **Reanudar** para seguir desde el acumulado. **Tiempo guardado** indica
+el último punto recuperable. Al volver al ejercicio o reabrir la app, el
+cronómetro aparece pausado. Los controles del cronómetro solo cambian
+el tiempo de sesión. [Alcance y pruebas de M07](docs/modules/M07.md)
+
+En **Progreso del ejercicio**, pulsa **Marcar como completado** aunque
+hayas resuelto el ejercicio en papel. El dominio empieza **Sin valorar**
+y puedes elegir **Lo domino** o **Aún no lo domino**. La valoración muestra
+la procedencia **Autoevaluación**. Completar y valorar preservan el
+borrador, la respuesta confirmada y el tiempo. [Alcance y pruebas de M08](docs/modules/M08.md)
 
 ## Contrato de M03
 
@@ -275,12 +307,19 @@ cortes de alimentación ni recuperación de una base dañada.
 Las versiones quedan fijadas; no se garantiza compatibilidad con futuras actualizaciones.
 R1–R14 siguen siendo resúmenes H pendientes de recuperar, con R6 eliminado.
 Los pendientes D01–D12 y las tecnologías posteriores conservan su estado.
-Los stacks aprobados para esta entrega corresponden a M01–M03. El estado
-de módulos posteriores figura en [el contexto](context.md).
+M04–M08 reutilizan el stack de M03 para el alcance de sus fichas.
+El estado de módulos posteriores figura en [el contexto](context.md).
 La protección de envío se limita a cada formulario montado. Los envíos desde
-pestañas distintas son independientes y el borrador se pierde al salir de la vista.
+pestañas distintas son independientes. El formulario de alta de temas o ejercicios
+pierde su texto al salir de la vista. El editor de respuesta de M06
+recupera la última copia persistida de su borrador.
 
 Estado y evidencia detallados en [la ficha M01](docs/modules/M01.md),
 [la ficha M02](docs/modules/M02.md),
 [la ficha M03](docs/modules/M03.md),
+[la ficha M04](docs/modules/M04.md),
+[la ficha M05](docs/modules/M05.md),
+[la ficha M06](docs/modules/M06.md),
+[la ficha M07](docs/modules/M07.md),
+[la ficha M08](docs/modules/M08.md),
 [contexto](context.md) y [roadmap](roadmap.md).
