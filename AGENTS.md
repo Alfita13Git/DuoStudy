@@ -61,3 +61,20 @@ El usuario delega en Codex la aceptación de M03 y de los módulos cuya
 implementación autorice expresamente. M03 quedó aceptado por delegación tras
 verificar el recorrido funcional y las comprobaciones técnicas.
 [Guía de aceptación](docs/acceptance/M03.md) · [Evidencia de M03](docs/evidence/M03.md)
+
+## Autorizaciones permanentes
+
+- Implementar y aceptar por delegación los módulos del roadmap hasta M08 (ya aceptados). M09 y posteriores requieren mi autorización expresa.
+- Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
+- Decisiones reversibles: adoptar tu recomendación, marcarla «provisional» en `docs/decisions.md` y seguir.
+- Parar solo si una decisión es irreversible o afecta a varios módulos.
+- Cuota: reanudar solo con el reinicio ordinario. Los restablecimientos manuales los hago yo.
+- Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
+- Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
+- Mantener `context.md` con las secciones fijas y en 100 líneas como máximo; el histórico va a `docs/log/`.
+
+## Segunda revisión
+
+- Solo si el cambio toca datos, contratos de API o reglas de negocio.
+- Prompt de revisión: «Lee AGENTS.md y el contexto adjunto. Revisa el diff entre los commits indicados contra los criterios de aceptación del módulo. Señala hasta tres fallos concretos con archivo, impacto y caso de reproducción. Si no hay ninguno, responde OK. Indica qué no has podido comprobar.»
+- Tras una revisión: verifica los hallazgos, corrige los confirmados, repite las pruebas y regístralo. Si no hay revisor con cuota, déjala pendiente en `context.md`.

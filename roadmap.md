@@ -2,7 +2,7 @@
 
 Actualizado el 2026-11-20. M01 y M02 cerrados en `5c0f161` y `7cd0e28`.
 M03 aceptado por delegación y cerrado en Git local.
-Siguiente trabajo en [contexto de continuidad](context.md#8-próximo-trabajo).
+Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15
 
