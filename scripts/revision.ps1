@@ -6,7 +6,10 @@ param(
 
     [Parameter(Position = 1)]
     [ValidateNotNullOrEmpty()]
-    [string]$Final = 'HEAD'
+    [string]$Final = 'HEAD',
+
+    [ValidateNotNullOrEmpty()]
+    [string]$OutputPath = 'revision.md'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +56,9 @@ ${fence}diff
 $diffText
 $fence
 "@
-$outputPath = Join-Path $repo 'revision.md'
-[IO.File]::WriteAllText($outputPath, $report + "`n", $utf8)
-Write-Output $outputPath
+$reportPath = $OutputPath
+if (-not [IO.Path]::IsPathRooted($reportPath)) {
+    $reportPath = Join-Path $repo $reportPath
+}
+[IO.File]::WriteAllText($reportPath, $report + "`n", $utf8)
+Write-Output $reportPath

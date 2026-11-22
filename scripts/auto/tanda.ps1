@@ -1,0 +1,582 @@
+#Requires -Version 7.0
+[CmdletBinding()]
+param(
+    [ValidatePattern('^M[0-9]{2}$')][string]$Modulo,
+    [ValidateRange(1, 5)][int]$HastaFase = 5,
+    [switch]$Simulacro
+)
+
+$ErrorActionPreference = 'Stop'
+$PSNativeCommandUseErrorActionPreference = $false
+$repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$logs = Join-Path $PSScriptRoot 'logs'
+$nl = [Environment]::NewLine
+$utf8 = [Text.UTF8Encoding]::new($false)
+$model = $env:DUOSTUDY_CODEX_MODEL
+if (!$model) { $model = 'gpt-6.1-terra' }
+$decisionFiles = @('docs/cola-decisiones.md', 'docs/decisions.md')
+$claudeArgs = @('-p', '--permission-mode', 'plan', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
+    '--setting-sources', '', '--no-session-persistence', '--no-chrome')
+
+function Write-Text($Path, [string]$Content) {
+    $parent = Split-Path -Parent $Path
+    [void][IO.Directory]::CreateDirectory($parent)
+    $tempPath = Join-Path $parent ([IO.Path]::GetRandomFileName() + '.tmp')
+    [IO.File]::WriteAllText($tempPath, $Content, $utf8)
+    [IO.File]::Move($tempPath, $Path, $true)
+}
+
+function Invoke-Git {
+    $output = & git -C $repo -c core.quotePath=false @args
+    if ($LASTEXITCODE -ne 0) { throw "Git falló ($LASTEXITCODE): $args" }
+    $output
+}
+
+function Get-Changed {
+    $status = (Invoke-Git status --porcelain=v1 --untracked-files=all --no-renames -z) -join $nl
+    foreach ($line in $status.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)) {
+        [pscustomobject]@{ Status = $line.Substring(0, 2); Path = $line.Substring(3) }
+    }
+}
+
+function Get-Snapshot([string[]]$Except = @()) {
+    # La ficha de ejecución cambia al registrar cada transición.
+    $excluded = @($runRelative) + $Except
+    foreach ($change in Get-Changed) {
+        if ($change.Path -in $excluded) { continue }
+        $path = Join-Path $repo $change.Path
+        $hash = if (Test-Path -LiteralPath $path -PathType Leaf) { (Get-FileHash -LiteralPath $path).Hash } else { '-' }
+        "$($change.Status) $($change.Path) $hash"
+    }
+    $pathspec = @($excluded | ForEach-Object { ":(exclude,literal)$_" })
+    Invoke-Git diff --cached --raw --no-renames -- . @pathspec
+}
+
+function Assert-Scope([string[]]$Allowed, [switch]$AllowRun) {
+    $unexpected = @(Get-Changed | Where-Object {
+        $_.Path -notin $Allowed -and !($AllowRun -and $_.Path -eq $runRelative)
+    })
+    if ($unexpected) { throw "Cambios ajenos al módulo: $($unexpected.Path -join ', ')." }
+}
+
+function Assert-Decisions {
+    $blocks = foreach ($line in Get-Content -LiteralPath 'docs/cola-decisiones.md') {
+        if ($line -notmatch '^\s*\|.*\|\s*$') { continue }
+        $fields = $line.Trim().Trim('|') -split '(?<!\\)\|'
+        if ($fields.Count -ne 5) { throw "Fila inválida en docs/cola-decisiones.md: $line" }
+        if ($fields[4].Trim() -ne 'pendiente') { continue }
+        foreach ($target in ($fields[3] -split ',')) {
+            $target = $target.Trim()
+            if ($target -eq 'todos' -or $target -eq $id -or
+                ($target -match '^(M\d{2})\s*[-–—]\s*(M\d{2})$' -and $id -ge $Matches[1] -and $id -le $Matches[2])) {
+                $fields[0].Trim()
+                break
+            }
+            if ($target -notmatch '^M\d{2}(?:\s*[-–—]\s*M\d{2})?$') {
+                throw "Campo Bloquea inválido en la decisión $($fields[0].Trim())."
+            }
+        }
+    }
+    if ($blocks) { throw "Decisión bloqueante: $($blocks -join ', '). Consultar docs/cola-decisiones.md." }
+}
+
+function Save-Run($State, $Reason, [switch]$Remember) {
+    if ($Remember) {
+        $journal.head = Invoke-Git rev-parse HEAD
+        $journal.snapshot = @(Get-Snapshot)
+    }
+    $run.estado = $State
+    $run.motivo = $Reason
+    $run.actualizado = [DateTimeOffset]::Now.ToString('o')
+    if ($journal) { Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl) }
+    Write-Text $runPath (($run | ConvertTo-Json) + $nl)
+}
+
+function Assert-Resume {
+    $head = Invoke-Git rev-parse HEAD
+    $operatorFiles = if ($run.motivo -like 'Decisión bloqueante:*') { $decisionFiles } else { @() }
+    if ($head -ne $journal.head) {
+        & git -C $repo merge-base --is-ancestor $journal.head $head
+        $descends = $LASTEXITCODE -eq 0
+        $range = "$($journal.head)..$head"
+        if (!$descends -or (Invoke-Git rev-list --merges $range)) {
+            throw 'HEAD dejó de continuar linealmente desde el punto de control.'
+        }
+        $control = @('docs/tanda.md') + $operatorFiles
+        $manualScope = @($ficha) + $journal.scope
+        $manualFix = $run.fase -eq 5 -and $journal.correction -eq 'con hallazgos' -and $reviewer -eq 'manual'
+        foreach ($commit in (Invoke-Git rev-list --reverse $range)) {
+            $paths = @(Get-CommitPaths $commit)
+            if (!($paths | Where-Object { $_ -notin $control })) { continue }
+            $subject = Invoke-Git show -s '--format=%s' $commit
+            if (!$manualFix -or $subject -cnotmatch ('^' + $id + ': ') -or
+                ($paths | Where-Object { $_ -notin $manualScope })) {
+                throw "Cambios ajenos al punto de control en el commit $commit."
+            }
+            $run.commit = $commit
+        }
+    }
+    $saved = @($journal.snapshot | Where-Object {
+        $line = $_
+        !($operatorFiles | Where-Object { $line -match ('\s' + [regex]::Escape($_) + '(?:\s|$)') })
+    })
+    if (($saved -join $nl) -cne (@(Get-Snapshot $operatorFiles) -join $nl)) {
+        throw 'Cambios ajenos al punto de control. Revisa git status antes de reanudar.'
+    }
+}
+
+function Get-CodexArgs($Phase, $OutputPath, $Prompt) {
+    $sandbox = if ($Phase -eq 4) { 'read-only' } else { 'workspace-write' }
+    $arguments = @('exec', '-C', $repo, '--sandbox', $sandbox, '-m', $model, '-o', $OutputPath)
+    if ($Phase -eq 4) { $arguments += '--ephemeral' }
+    $arguments + $Prompt
+}
+
+function Invoke-Logged($Executable, [string[]]$Arguments, $Trace, [string]$InputText) {
+    if ($PSBoundParameters.ContainsKey('InputText')) {
+        $output = $InputText | & $Executable @Arguments 2>&1
+    } else {
+        $output = & $Executable @Arguments 2>&1
+    }
+    $code = $LASTEXITCODE
+    $body = $output -join $nl
+    Write-Text $Trace ($body + $nl)
+    [pscustomobject]@{ Code = $code; Text = $body }
+}
+
+function Assert-Process($Result, $Label, $Trace) {
+    if ($Result.Code -eq 0) { return }
+    $cause = switch -Regex ($Result.Text) {
+        'model_not_found|model.{0,100}(not supported|not available|does not exist)' { 'modelo no disponible para esta cuenta'; break }
+        'Windows sandbox.*(?:failed|error)|(?:sandbox|elevated).{0,40}helper|CreateProcessAsUserW|sandbox setup failed' { 'fallo de arranque del sandbox de Windows'; break }
+        'usage.limit|quota|rate.limit|Too Many Requests|\b429\b' { 'cuota o límite de solicitudes'; break }
+        'authentication (?:failed|required)|unauthorized|invalid_api_key|status.{0,15}\b401\b|please log in|not logged in|not authenticated' { 'error de autenticación'; break }
+        default { 'error de ejecución' }
+    }
+    throw ('{0}: {1} (salida {2}). Consulta {3}.' -f $Label, $cause, $Result.Code, $Trace)
+}
+
+function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '') {
+    $name = "$id-f$Phase$Suffix"
+    $outputFile = Join-Path $logs "$name.md"
+    $trace = Join-Path $logs "$name.log"
+    if (Test-Path -LiteralPath $outputFile) { Remove-Item -LiteralPath $outputFile }
+    $head = Invoke-Git rev-parse HEAD
+    $before = (Get-FileHash -LiteralPath $runPath).Hash
+    $index = (Invoke-Git diff --cached --raw --no-renames) -join $nl
+    $arguments = Get-CodexArgs $Phase $outputFile $Prompt
+    $result = Invoke-Logged 'codex' $arguments $trace
+    if ((Invoke-Git rev-parse HEAD) -ne $head) { throw 'Cambió HEAD fuera del commit controlado por el ejecutor.' }
+    if (!(Test-Path -LiteralPath $runPath) -or (Get-FileHash -LiteralPath $runPath).Hash -ne $before) {
+        throw "Un proceso externo modificó $runRelative."
+    }
+    if ($index -cne ((Invoke-Git diff --cached --raw --no-renames) -join $nl)) {
+        throw 'El índice de Git cambió durante la fase.'
+    }
+    Assert-Scope $Allowed -AllowRun
+    if ($result.Code -ne 0 -and $Phase -ne 4) {
+        Save-Run 'en curso' 'Ejecución interrumpida dentro del alcance.' -Remember
+    }
+    Assert-Process $result "Codex $id fase $Phase" $trace
+    if (!(Test-Path -LiteralPath $outputFile -PathType Leaf)) { throw "Codex no produjo $outputFile." }
+    return [IO.File]::ReadAllText($outputFile).Trim()
+}
+
+function Get-PhasePrompt($Phase, $Extra = '') {
+    $phaseText = [IO.File]::ReadAllText((Join-Path $repo "docs/fases/fase$Phase.md"))
+    @(
+        "Fase $Phase — $id. Trabaja únicamente en este módulo."
+        "Ficha: $ficha. Autorización: docs/tanda.md. Aplica AGENTS.md."
+        'El ejecutor administra Git, docs/runs y docs/reviews. No hagas staging, commits ni push.'
+        $phaseText
+        $Extra
+    ) -join $nl
+}
+
+function Test-Product($Phase, $Suffix = '') {
+    $before = @(Get-Snapshot)
+    $head = Invoke-Git rev-parse HEAD
+    $commands = @(
+        @{ Folder = 'backend'; Exe = '.\.venv\Scripts\python.exe'; Args = @('-m', 'pytest', '-q', '-s') }
+        @{ Folder = 'frontend'; Exe = 'npm.cmd'; Args = @('run', 'build') }
+    )
+    $failed = @()
+    foreach ($command in $commands) {
+        $trace = Join-Path $logs "$id-f$Phase$Suffix-$($command.Folder).log"
+        Push-Location -LiteralPath (Join-Path $repo $command.Folder)
+        try {
+            if (!(Get-Command $command.Exe -ErrorAction SilentlyContinue)) {
+                Write-Text $trace "No se encontró $($command.Exe)."
+                $failed += $command.Folder
+                continue
+            }
+            $result = Invoke-Logged $command.Exe $command.Args $trace
+            if ($result.Code -ne 0) { $failed += $command.Folder }
+        } finally {
+            Pop-Location
+        }
+    }
+    if ((Invoke-Git rev-parse HEAD) -ne $head -or ($before -join $nl) -cne (@(Get-Snapshot) -join $nl)) {
+        throw 'El árbol de Git cambió durante las pruebas.'
+    }
+    $run.pruebas = if ($failed) { 'fallo' } else { 'ok' }
+    $failed
+}
+
+function Assert-Tests($Phase) {
+    $failures = @(Test-Product $Phase)
+    if ($failures) { $failures = @(Test-Product $Phase '-reintento') }
+    if ($failures) { throw "Pruebas fallidas en $($failures -join ', ') tras el reintento. Consulta $logs." }
+}
+
+function Get-CommitPaths($Commit) {
+    $names = (Invoke-Git diff-tree --no-commit-id --name-only --no-renames -z -r $Commit) -join $nl
+    $names.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
+}
+
+function New-ModuleCommit($Subject, [string[]]$Allowed, [switch]$IncludeRun) {
+    Assert-Scope $Allowed -AllowRun
+    Assert-Decisions
+    $paths = @(Get-Changed | Where-Object { $IncludeRun -or $_.Path -ne $runRelative } | ForEach-Object Path)
+    if (!$paths) { throw 'No hay cambios comprobados para el commit.' }
+    $parent = Invoke-Git rev-parse HEAD
+    $literalPaths = @($paths | ForEach-Object { ":(literal)$_" })
+    Invoke-Git add -A -- @literalPaths | Out-Host
+    Invoke-Git commit --only -m $Subject -- @literalPaths | Out-Host
+    $commit = Invoke-Git rev-parse HEAD
+    $actualParent = Invoke-Git show -s '--format=%P' $commit
+    $actualSubject = Invoke-Git show -s '--format=%s' $commit
+    $actualPaths = @(Get-CommitPaths $commit)
+    if ($commit -eq $parent -or $actualParent -ne $parent -or $actualSubject -cne $Subject -or
+        (Compare-Object @($paths | Sort-Object) @($actualPaths | Sort-Object))) {
+        throw "El commit nuevo no coincide con el alcance comprobado: $commit."
+    }
+    if ($IncludeRun -and @(Get-Changed).Count) { throw 'git status no quedó limpio tras el commit.' }
+    return $commit
+}
+
+function Get-ReviewResult($Body) {
+    $lines = @($Body.Trim() -split '\r?\n')
+    $findings = @($lines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*\d+[.)]\s+' })
+    if ($lines[0] -ceq 'OK' -and !$findings) { return 'OK' }
+    if ($lines[0] -ceq 'Hallazgos' -and $findings.Count -in (1..3)) { return 'hallazgos' }
+    throw 'Formato de revisión inválido: primera línea OK o Hallazgos y hasta tres puntos numerados.'
+}
+
+function Invoke-Review([switch]$Again) {
+    $head = Invoke-Git rev-parse HEAD
+    $reviewedCommit = $run.commit
+    $suffix = if ($Again) { '-verificacion' } else { '' }
+    $before = @(Get-Snapshot)
+    $context = "Base: $($journal.base). Final: $reviewedCommit. Lee context.md y la ficha; revisa el diff entre estas referencias."
+    $reviewPrompt = Get-PhasePrompt 4 $context
+    switch ($reviewer) {
+        'manual' {
+            $manualFolder = Join-Path $logs $id
+            [void][IO.Directory]::CreateDirectory($manualFolder)
+            $packet = Join-Path $manualFolder 'revision.md'
+            $manualResult = Join-Path $manualFolder "resultado$suffix.md"
+            $binding = Join-Path $manualFolder "objetivo$suffix.txt"
+            $target = "$($journal.base)..$reviewedCommit"
+            $newTarget = !(Test-Path -LiteralPath $binding) -or [IO.File]::ReadAllText($binding) -ne $target
+            if ($newTarget -or !(Test-Path -LiteralPath $packet)) {
+                & (Join-Path $repo 'scripts/revision.ps1') -Base $journal.base -Final $reviewedCommit -OutputPath $packet | Out-Host
+                if ($newTarget -and (Test-Path -LiteralPath $manualResult)) { Remove-Item -LiteralPath $manualResult }
+                Write-Text $binding $target
+            }
+            if (!(Test-Path -LiteralPath $manualResult -PathType Leaf)) {
+                $run.revision = 'pendiente'
+                throw "Revisión manual pendiente. Lee $packet y guarda la respuesta en $manualResult."
+            }
+            $body = [IO.File]::ReadAllText($manualResult).Trim()
+        }
+        'claude' {
+            if (!(Get-Command claude -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Claude no está instalado.' }
+            $trace = Join-Path $logs "$id-f4$suffix.log"
+            $inputs = @(
+                $reviewPrompt
+                [IO.File]::ReadAllText((Join-Path $repo 'AGENTS.md'))
+                [IO.File]::ReadAllText((Join-Path $repo 'context.md'))
+                [IO.File]::ReadAllText((Join-Path $repo $ficha))
+                (Invoke-Git diff --no-color --no-ext-diff --no-textconv $journal.base $reviewedCommit --) -join $nl
+            ) -join ($nl * 2)
+            $result = Invoke-Logged 'claude' $claudeArgs $trace $inputs
+            Assert-Process $result 'Claude' $trace
+            $body = $result.Text.Trim()
+            Write-Text (Join-Path $logs "$id-f4$suffix.md") ($body + $nl)
+        }
+        'codex' {
+            $body = Invoke-Codex 4 $reviewPrompt @($decisionFiles + $reviewRelative) $suffix
+        }
+    }
+    if ((Invoke-Git rev-parse HEAD) -ne $head -or
+        ($before -join $nl) -cne (@(Get-Snapshot) -join $nl)) {
+        throw 'La revisión de solo lectura cambió el árbol de trabajo.'
+    }
+    $result = Get-ReviewResult $body
+    $header = "## Revisión de $($journal.base)..$reviewedCommit"
+    $report = "$header$nl$nl$body$nl"
+    if ($Again -and (Test-Path -LiteralPath $reviewRelative)) {
+        $report = [IO.File]::ReadAllText((Join-Path $repo $reviewRelative)).TrimEnd() + $nl * 2 + $report
+    }
+    Write-Text (Join-Path $repo $reviewRelative) $report
+    return $result
+}
+
+function Show-Plan($Phase) {
+    $extra = if ($Phase -eq 1) { "Ruta para guardar la lista de alcance: scripts/auto/logs/$id-alcance.txt." } else { '' }
+    $prompt = Get-PhasePrompt $Phase $extra
+    if ($Phase -eq 4) {
+        $prompt = "Si la fase 3 requiere revisión. $prompt"
+        switch ($reviewer) {
+            'manual' { Write-Host ('& scripts/revision.ps1 -Base <base> -Final <commit> -OutputPath "scripts/auto/logs/{0}/revision.md"' -f $id); return }
+            'claude' { Write-Host ('<prompt y diff> | claude ' + ($claudeArgs -join ' ')); return }
+        }
+    }
+    $arguments = Get-CodexArgs $Phase (Join-Path $logs "$id-f$Phase.md") $prompt
+    $quoted = $arguments | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
+    Write-Host ("codex " + ($quoted -join ' '))
+}
+
+function Read-Scope($Path) {
+    if (!(Test-Path -LiteralPath $Path -PathType Leaf)) { throw "Falta el alcance de fase 1 en $Path." }
+    foreach ($entry in Get-Content -LiteralPath $Path) {
+        $path = $entry.Trim().Replace('\', '/')
+        if ($path -eq $ficha -or !$path) { continue }
+        if ($path -ne 'README.md' -and ($path -notmatch '^(backend|frontend|docs|scripts)/[^:*?"<>|]+$' -or
+            $path -match '(?:^|/)\.|/$|^(?:docs/(?:fases|reviews|runs|modules)/|docs/(?:tanda|roadmap)\.(?:md|html)$|scripts/(?:auto/|revision\.ps1$))') -or
+            (Test-Path -LiteralPath $path -PathType Container)) {
+            throw "Ruta de alcance inválida: $path."
+        }
+        $path
+    }
+}
+
+function Invoke-Module {
+    $hasCheckpoint = Test-Path -LiteralPath $journalPath
+    $journal = if ($hasCheckpoint) {
+        Get-Content -Raw -LiteralPath $journalPath | ConvertFrom-Json -AsHashtable
+    } else {
+        @{ head = Invoke-Git rev-parse HEAD; snapshot = @(); base = $null; scope = @()
+            phase2 = 0; correction = ''; verified = $false; closing = '' }
+    }
+
+    try {
+        if ($hasCheckpoint) {
+            Assert-Resume
+        } else {
+            Assert-Scope $decisionFiles
+            if ($run.fase -ne 1) {
+                $journal = $null
+                throw "Falta el punto de control $journalPath para reanudar $id."
+            }
+            $journal.snapshot = @(Get-Snapshot)
+        }
+        Assert-Decisions
+        $phaseAllowed = @($ficha) + $decisionFiles
+        $scopeFile = Join-Path $logs "$id-alcance.txt"
+        $closureFiles = @('context.md', 'docs/roadmap.html', $reviewRelative) + $decisionFiles
+        for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
+            if ((Get-Content -Raw -LiteralPath 'docs/tanda.md') -cne $tanda) { throw 'La autorización de tanda cambió durante la ejecución.' }
+            Assert-Decisions
+            Save-Run 'en curso' "Fase $phase en curso." -Remember
+            Write-Host "$id — fase $phase"
+            $moduleFiles = $phaseAllowed + $journal.scope
+            switch ($phase) {
+                1 {
+                    if (Test-Path -LiteralPath $scopeFile) { Remove-Item -LiteralPath $scopeFile }
+                    $prompt = Get-PhasePrompt 1 "Ruta para guardar la lista de alcance: scripts/auto/logs/$id-alcance.txt."
+                    $null = Invoke-Codex 1 $prompt $phaseAllowed
+                    Save-Run 'en curso' 'Preparación comprobada.' -Remember
+                    Assert-Decisions
+                    if (!(Test-Path -LiteralPath $ficha -PathType Leaf)) { throw "Falta la ficha $ficha." }
+                    $journal.scope = @(Read-Scope $scopeFile | Sort-Object -Unique)
+                }
+                2 {
+                    while ($true) {
+                        if ($journal.phase2 -gt 0) {
+                            $suffix = if ($journal.phase2 -eq 2) { '-reintento' } else { '' }
+                            $failures = @(Test-Product 2 $suffix)
+                            Assert-Scope $moduleFiles -AllowRun
+                            if (!$failures) { break }
+                            if ($journal.phase2 -ge (1 + $retries)) {
+                                throw "Pruebas fallidas en $($failures -join ', ') tras el reintento. Consulta $logs."
+                            }
+                        }
+                        $extra = "Archivos previstos para esta fase: $($moduleFiles -join ', ')."
+                        if ($journal.phase2 -gt 0) {
+                            $extra += " Corrige solo fallos propios; revisa los logs de pruebas de fase 2 para $id."
+                        }
+                        $attemptSuffix = if ($journal.phase2 -gt 0) { '-reintento' } else { '' }
+                        $null = Invoke-Codex 2 (Get-PhasePrompt 2 $extra) $moduleFiles $attemptSuffix
+                        $journal.phase2++
+                        Save-Run 'en curso' 'Implementación comprobada en Git.' -Remember
+                        Assert-Decisions
+                    }
+                }
+                3 {
+                    if (!$journal.subject) {
+                        $prompt = Get-PhasePrompt 3 "Escribe aceptación y marca de revisión en $ficha. El ejecutor probará y creará el commit."
+                        $response = Invoke-Codex 3 $prompt $moduleFiles
+                        Save-Run 'en curso' 'Ficha de aceptación comprobada en Git.' -Remember
+                        Assert-Decisions
+                        $subject = ($response -split '\r?\n')[0]
+                        if ($subject -cnotmatch ('^' + $id + ': \S.*$')) { throw "Fase 3 requiere un asunto que comience por $id seguido de dos puntos." }
+                        $marks = @(Select-String -LiteralPath $ficha -Pattern '^Revisión externa: (sí|no)\s*$')
+                        if ($marks.Count -ne 1) { throw "Falta una única marca Revisión externa en $ficha." }
+                        $run.revision = if ($marks[0].Matches[0].Groups[1].Value -eq 'sí') { 'pendiente' } else { 'no aplica' }
+                        $journal.subject = $subject
+                        Save-Run 'en curso' 'Aceptación registrada en la ficha.' -Remember
+                    }
+                    Assert-Tests 3
+                    if (!$run.commit) {
+                        $base = Invoke-Git rev-parse HEAD
+                        $run.commit = New-ModuleCommit $journal.subject $moduleFiles -IncludeRun
+                        $journal.base = $base
+                        Save-Run 'en curso' 'Commit de aceptación verificado.' -Remember
+                    }
+                }
+                4 {
+                    if ($run.revision -ne 'no aplica') { $run.revision = Invoke-Review }
+                }
+                5 {
+                    if (($run.revision -eq 'hallazgos' -or $journal.correction) -and !$journal.verified) {
+                        $allowed = $moduleFiles + $reviewRelative
+                        if (!$journal.correction) {
+                            $extra = "Solo verifica y corrige los hallazgos de $reviewRelative en el alcance: $($moduleFiles -join ', '). Todavía no actualices context.md ni cierres el módulo. Documenta en la ficha qué hallazgos descartas y por qué."
+                            $null = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $allowed '-correccion'
+                            $journal.correction = 'preparada'
+                            Save-Run 'en curso' 'Ciclo de corrección verificado en Git.' -Remember
+                        }
+                        if ($journal.correction -eq 'preparada') {
+                            Assert-Tests 5
+                            if (@(Get-Changed | Where-Object Path -in $moduleFiles).Count) {
+                                $run.commit = New-ModuleCommit ('{0}: corregir hallazgos de revisión' -f $id) $allowed
+                            }
+                            $journal.correction = 'probada'
+                            Save-Run 'en curso' 'Ciclo de corrección probado.' -Remember
+                        }
+                        if ($journal.correction -eq 'con hallazgos' -and $reviewer -ne 'manual') {
+                            throw 'Quedan hallazgos tras un ciclo de corrección. Se requiere intervención manual.'
+                        }
+                        $run.revision = Invoke-Review -Again
+                        if ($run.revision -ne 'OK') {
+                            $journal.correction = 'con hallazgos'
+                            Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
+                            throw 'Quedan hallazgos tras un ciclo de corrección. Se requiere intervención manual.'
+                        }
+                        $journal.verified = $true
+                        Save-Run 'en curso' 'Revisión de la corrección OK.' -Remember
+                    }
+                    if (!$journal.closing) {
+                        $extra = "Commit verificado: $($run.commit). Revisión registrada: $($run.revision). Solo actualiza context.md, regenera docs/roadmap.html mediante el generador existente si lo hay y da el informe de cinco líneas. No modifiques código."
+                        $response = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $closureFiles
+                        Save-Run 'en curso' 'Cambios de cierre comprobados en Git.' -Remember
+                        $headers = @('Módulo en curso','Estado de módulos','Autorizaciones vigentes','Decisiones abiertas','Próxima acción')
+                        $contextLines = @(Get-Content -LiteralPath 'context.md')
+                        $actualHeaders = @($contextLines | Where-Object { $_ -match '^## ' } | ForEach-Object { $_.Substring(3) })
+                        if (!(Get-Changed | Where-Object Path -eq 'context.md') -or
+                            $contextLines.Count -gt 100 -or ($actualHeaders -join '|') -cne ($headers -join '|') -or
+                            @($response -split '\r?\n' | Where-Object { $_.Trim() }).Count -ne 5) {
+                            throw 'Fase 5 requiere context.md con sus secciones fijas y un informe de cinco líneas.'
+                        }
+                        $journal.closing = $response
+                        Save-Run 'en curso' 'Informe de cierre comprobado.' -Remember
+                    }
+                    Assert-Tests 5
+                    Assert-Scope $closureFiles -AllowRun
+                    Assert-Decisions
+                    Save-Run 'hecho' 'Cierre verificado.' -Remember
+                    $null = New-ModuleCommit "Docs: cerrar $id" $closureFiles -IncludeRun
+                    Write-Host $journal.closing
+                }
+            }
+            if ($phase -lt 5) {
+                $run.fase = $phase + 1
+                Save-Run 'pendiente' "Fase $phase completada." -Remember
+                if ($phase -eq 3) {
+                    # El registro apunta al commit del módulo, por eso se guarda en el commit siguiente.
+                    try {
+                        $null = New-ModuleCommit "Docs: registrar aceptación de $id" @() -IncludeRun
+                        $journal.head = Invoke-Git rev-parse HEAD
+                        Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl)
+                    } catch {
+                        $run.fase = 3
+                        throw
+                    }
+                }
+            }
+        }
+    } catch {
+        Save-Run 'parado' $_.Exception.Message
+        throw "$id fase $($run.fase) — $($_.Exception.Message)"
+    }
+}
+
+Push-Location -LiteralPath $repo
+$lock = $null
+try {
+    $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
+    $settings = [regex]::Match($tanda, '\ALímite: (M\d{2})\r?\nRevisor: (codex|claude|manual)\r?\nReintentos: (1)\s*\z')
+    if (!$settings.Success) { throw 'Formato inválido en docs/tanda.md. Se requieren Límite, Revisor y Reintentos: 1.' }
+    $limit = $settings.Groups[1].Value
+    $reviewer = $settings.Groups[2].Value
+    $retries = [int]$settings.Groups[3].Value
+    $roadmap = @(Get-Content -LiteralPath 'roadmap.md' | ForEach-Object {
+        if ($_ -cmatch '^\s*\|\s*(M\d{2}|\[(M\d{2})\]\([^)]+\))\s*\|') {
+            if ($Matches[2]) { $Matches[2] } else { $Matches[1] }
+        }
+    })
+    if ($limit -notin $roadmap) { throw "$limit no aparece en roadmap.md." }
+    $modules = @($roadmap | Select-Object -First (1 + [array]::IndexOf($roadmap, $limit)))
+    if (($modules | Sort-Object -Unique).Count -ne $modules.Count) { throw 'Hay módulos duplicados en el tramo autorizado del roadmap.' }
+    if ($Modulo) {
+        $Modulo = $Modulo.ToUpperInvariant()
+        if ($Modulo -notin $modules) { throw "$Modulo queda fuera de la tanda autorizada por docs/tanda.md." }
+        $modules = @($Modulo)
+    }
+
+    if (!$Simulacro) {
+        [void][IO.Directory]::CreateDirectory($logs)
+        try {
+            $lock = [IO.File]::Open((Join-Path $logs 'tanda.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        } catch {
+            throw 'El ejecutor ya está activo o no pudo abrir su bloqueo en scripts/auto/logs.'
+        }
+    }
+    Write-Host "Tanda hasta $limit · revisión $reviewer"
+    foreach ($id in $modules) {
+        $ficha = "docs/modules/$id.md"
+        $runRelative = "docs/runs/$id.json"
+        $runPath = Join-Path $repo $runRelative
+        $reviewRelative = "docs/reviews/$id.md"
+        $journalPath = Join-Path $logs "$id-estado.json"
+        $run = if (Test-Path -LiteralPath $runPath) {
+            Get-Content -Raw -LiteralPath $runPath | ConvertFrom-Json -AsHashtable
+        } else {
+            [ordered]@{ fase = 1; estado = 'pendiente'; motivo = ''; commit = $null; pruebas = 'sin ejecutar'
+                revision = 'no aplica'; actualizado = $null }
+        }
+        if ($run.estado -eq 'hecho') {
+            $pendingClosure = !$Simulacro -and (Test-Path -LiteralPath $journalPath) -and
+                (Get-Changed | Where-Object Path -eq $runRelative)
+            if (!$pendingClosure) { Write-Host "$id — hecho, se omite."; continue }
+        }
+        if ([int]$run.fase -gt $HastaFase) { Write-Host "$id — siguiente fase: $($run.fase)."; break }
+        if ($Simulacro) {
+            for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
+                if ($phase -eq 4 -and $run.fase -ge 4 -and $run.revision -eq 'no aplica') { continue }
+                Show-Plan $phase
+            }
+            continue
+        }
+        Invoke-Module
+        if ($run.estado -ne 'hecho') { break }
+    }
+} catch {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+} finally {
+    if ($lock) { $lock.Dispose() }
+    Pop-Location
+}

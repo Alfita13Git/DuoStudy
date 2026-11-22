@@ -16,7 +16,7 @@
 - Implementar solo el módulo autorizado. No crear por anticipado todos los módulos, tablas ni infraestructura del diseño.
 - Ejecutar comprobaciones proporcionadas al riesgo. Para M01, comprobar API, persistencia tras reinicio, perfil local único e integridad ante entradas inválidas con una base temporal.
 - Distinguir comprobaciones ejecutadas de pruebas previstas y las funciones implementadas de las diseñadas. La aceptación delegada exige verificar todos los criterios con evidencia reproducible y resolver las regresiones detectadas. Si falta comprobar algún criterio, registrar la entrega como pendiente y avanzar en las tareas independientes autorizadas.
-- Tras cada bloque útil, actualizar el punto de control con entregas aceptadas, cambios, comprobaciones, preguntas abiertas y próxima acción. Al entregar, actualizar ficha, `context.md` y `roadmap.md` con resultado observable, evidencia, limitaciones, decisiones y siguiente paso. Tras la aceptación, continuar con el trabajo que el usuario haya autorizado expresamente.
+- Tras cada bloque útil, actualizar el punto de control con entregas aceptadas, cambios, comprobaciones, preguntas abiertas y próxima acción. Al entregar, actualizar ficha, `context.md` y `roadmap.md` con resultado observable, evidencia, limitaciones, decisiones y siguiente paso. En tandas automáticas, aplicar las actualizaciones de docs/fases/. Tras la aceptación, continuar con el trabajo que el usuario haya autorizado expresamente.
 - Comunicar en español con resúmenes breves y comandos reproducibles.
 
 ## Límites de arquitectura y producto
@@ -34,7 +34,8 @@
 - Versionar código, migraciones, manifiestos, archivos de bloqueo de dependencias y ejemplos de configuración sin secretos.
 - Excluir de Git entornos, dependencias descargadas, compilaciones, bases SQLite y auxiliares, materiales personales, exportaciones, credenciales y configuración privada.
 - Las pruebas usarán datos sintéticos y directorios temporales; no sustituir ni borrar datos personales para comprobar funcionalidades.
-- La carpeta de trabajo está bajo OneDrive. En M01 guardar la base viva por defecto en `%LOCALAPPDATA%/DuoStudy`, con ruta configurable para pruebas. Mantener los materiales personales en `data/`, excluida de Git, sin excluir indiscriminadamente extensiones como PDF. Las comprobaciones solo crean datos temporales; no mover materiales personales.
+- En M01 se acordó guardar la base viva por defecto en `%LOCALAPPDATA%/DuoStudy`, con ruta configurable para pruebas. Mantener los materiales personales en `data/`, excluida de Git, sin excluir indiscriminadamente extensiones como PDF. Las comprobaciones solo crean datos temporales; no mover materiales personales.
+- Para las pruebas de tanda, ejecuta desde backend `& .\.venv\Scripts\python.exe -m pytest -q -s`. Desde frontend, ejecuta `npm run build`.
 - Hacer commits y publicar solo con autorización expresa. Conservar los cambios del usuario, incluidos los que estén en el índice. No configurar remotos ni hacer push por iniciativa propia. Evitar operaciones destructivas de Git.
 
 ## Cierre de M02
@@ -107,7 +108,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Autorizaciones permanentes
 
-- Implementar y aceptar por delegación los módulos del roadmap hasta M08 (ya aceptados). M09 y posteriores requieren mi autorización expresa.
+- Implementar y aceptar por delegación los módulos del roadmap dentro del límite autorizado en [docs/tanda.md](docs/tanda.md). Ese fichero es la única fuente de autorización de tanda.
 - Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
 - Decisiones reversibles: adoptar tu recomendación, marcarla «provisional» en `docs/decisions.md` y seguir.
 - Parar solo si una decisión es irreversible o afecta a varios módulos.
@@ -115,6 +116,14 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
 - Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
 - Mantener `context.md` con las secciones fijas y en 100 líneas como máximo; el histórico va a `docs/log/`.
+
+## Ejecución automática
+
+- Consulta [docs/tanda.md](docs/tanda.md). Un cambio de autorización o de revisor debe quedar en un commit local de configuración.
+- Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
+- Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. El modelo local se puede ajustar con `DUOSTUDY_CODEX_MODEL`.
+- Relanza el mismo comando para retomar la fase guardada en docs/runs/. Conserva scripts/auto/logs/ y resuelve las decisiones bloqueantes en la cola.
+- En revisión manual, lee el revision.md y guarda el resultado en la ruta indicada. Si persisten hallazgos, registra la corrección en un commit local del módulo y usa el revisor manual.
 
 ## Segunda revisión
 

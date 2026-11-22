@@ -1,0 +1,9 @@
+{
+  "fase": 5,
+  "estado": "hecho",
+  "motivo": "Cierre histórico. El usuario aceptó la pantalla de asignaturas y su refinamiento visual tras verificar el recorrido y el build. Evidencia: docs/evidence/M02.md.",
+  "commit": "7cd0e2807429f28ac061648562279b127ff4f899",
+  "pruebas": "ok",
+  "revision": "no aplica",
+  "actualizado": "2026-11-15T12:44:08+01:00"
+}

@@ -1,0 +1,9 @@
+{
+  "fase": 5,
+  "estado": "hecho",
+  "motivo": "Cierre histórico en el commit conjunto M04–M08. Cronómetro de sesión aceptado por delegación. Pruebas y revisión estática registradas en context.md y docs/modules/M07.md.",
+  "commit": "0b0bdc5294ee87570da7b64495c8e1535481798c",
+  "pruebas": "ok",
+  "revision": "OK",
+  "actualizado": "2026-11-21T21:28:40+01:00"
+}

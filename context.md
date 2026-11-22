@@ -3,7 +3,8 @@
 ## Módulo en curso
 
 Ninguno. M08 está aceptado por delegación. M09, adjuntar material local a un
-ejercicio, requiere autorización expresa según el [roadmap](roadmap.md).
+ejercicio, es el siguiente del [roadmap](roadmap.md). Su autorización está en
+[docs/tanda.md](docs/tanda.md).
 
 ## Estado de módulos
 
@@ -33,7 +34,7 @@ forzado se conserva en las fichas de aceptación.
 
 ## Autorizaciones vigentes
 
-- Implementación y aceptación delegada hasta M08. M09 y posteriores requieren autorización expresa.
+- La implementación y aceptación delegada se rigen por el límite de [docs/tanda.md](docs/tanda.md).
 - Commit local por módulo aceptado con mensaje «Mxx: …». Sin push ni publicación.
 - Las decisiones reversibles se registran como provisionales y el trabajo continúa. Las decisiones irreversibles o que afectan a varios módulos se consultan.
 - Las reglas de revisión, cuota y cierre de tanda están en [AGENTS.md](AGENTS.md#autorizaciones-permanentes).
@@ -49,4 +50,5 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-M09 puede comenzar cuando el usuario autorice expresamente su alcance.
+Comprobar el límite vigente en [docs/tanda.md](docs/tanda.md). Los ocho módulos
+cerrados conservan sus commits y evidencias en [docs/runs/](docs/runs/).

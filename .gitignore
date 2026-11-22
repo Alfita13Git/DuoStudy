@@ -57,6 +57,7 @@ backups/
 
 # Archivos temporales, logs y configuración local de editores
 /revision.md
+/scripts/auto/logs/
 *.log
 *.tmp
 *.bak

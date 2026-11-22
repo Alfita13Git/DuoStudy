@@ -1,0 +1,9 @@
+{
+  "fase": 5,
+  "estado": "hecho",
+  "motivo": "Cierre histórico. El usuario aceptó la validación HTTP y la persistencia tras reinicio. Evidencia: docs/evidence/M01.md.",
+  "commit": "5c0f1619bacf10701611cb4f4399241ab3050fc1",
+  "pruebas": "ok",
+  "revision": "no aplica",
+  "actualizado": "2026-11-12T20:21:25+01:00"
+}

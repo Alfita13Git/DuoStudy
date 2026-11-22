@@ -1,0 +1,9 @@
+{
+  "fase": 5,
+  "estado": "hecho",
+  "motivo": "Cierre histórico por aceptación delegada. Pasaron backend, build y navegador. Se corrigieron los hallazgos históricos de la revisión independiente; no consta un OK externo formal del commit de cierre. Evidencia: docs/evidence/M03.md.",
+  "commit": "1a7cd37f137c029f24068355a7ff7b497e397bc9",
+  "pruebas": "ok",
+  "revision": "no aplica",
+  "actualizado": "2026-11-20T03:46:17+01:00"
+}
