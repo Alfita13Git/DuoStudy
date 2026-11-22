@@ -125,6 +125,10 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Relanza el mismo comando para retomar la fase guardada en docs/runs/. Conserva scripts/auto/logs/ y resuelve las decisiones bloqueantes en la cola.
 - En revisión manual, lee el revision.md y guarda el resultado en la ruta indicada. Si persisten hallazgos, registra la corrección en un commit local del módulo y usa el revisor manual.
 
+## Panel visual del roadmap
+
+- En la fase 5, ejecuta `node scripts/roadmap/build.mjs` y comprueba que `docs/roadmap.html` se actualiza. El HTML se abre desde disco y refleja las fuentes disponibles en el momento de la generación.
+
 ## Segunda revisión
 
 - Solo si el cambio toca datos, contratos de API o reglas de negocio.
