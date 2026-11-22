@@ -1,0 +1,102 @@
+<section id="duostudy-actions" aria-label="Acciones locales de DuoStudy" hidden>
+  <section class="card local-now" aria-labelledby="local-now-heading">
+    <div class="local-now-top">
+      <div>
+        <h2 id="local-now-heading">Qué hago ahora</h2>
+        <p id="local-next" class="local-note">Leyendo la tanda…</p>
+      </div>
+      <span id="local-job" class="badge badge--pending">Consultando</span>
+    </div>
+    <div class="local-run">
+      <label class="local-field local-target">Módulo
+        <select id="local-module"><option value="">Tanda completa</option></select>
+      </label>
+      <div class="local-buttons">
+        <button type="button" id="local-start" class="local-button local-primary" disabled>Lanzar / Reanudar</button>
+        <button type="button" id="local-stop" class="local-button local-danger" disabled>Parar</button>
+        <button type="button" id="local-accept" class="local-button" disabled>Aceptar</button>
+        <button type="button" id="local-fail" class="local-button" aria-controls="local-failure" aria-expanded="false" disabled>Hay un fallo</button>
+      </div>
+    </div>
+    <p id="local-module-status" class="local-note" hidden></p>
+    <form id="local-failure" class="local-form local-failure" hidden>
+      <label class="local-field">Qué falla en el navegador <span id="local-failure-module"></span>
+        <textarea name="note" rows="3" maxlength="2000" required></textarea>
+      </label>
+      <div class="local-buttons">
+        <button type="submit" class="local-button local-danger">Registrar fallo y parar</button>
+        <button type="button" id="local-failure-cancel" class="local-button">Cancelar</button>
+      </div>
+    </form>
+    <p id="local-feedback" role="status" aria-live="polite" class="local-feedback" hidden></p>
+  </section>
+
+  <div class="local-options">
+    <details id="local-settings-panel" class="card local-details">
+      <summary><h3>Ajustes de tanda</h3></summary>
+      <form id="local-settings" class="local-form">
+        <div class="local-settings-grid">
+          <label class="local-field">Límite <select name="limit" required></select></label>
+          <label class="local-field">Revisor
+            <select name="reviewer">
+              <option value="codex">Codex</option>
+              <option value="claude">Claude</option>
+              <option value="manual">Manual</option>
+            </select>
+          </label>
+          <label class="local-field">Modelo <input name="model" type="text" maxlength="120" spellcheck="false" required></label>
+          <label class="local-field">Reintentos <input name="retries" type="number" min="0" max="3" step="1" required></label>
+          <label class="local-field">Aceptación UI
+            <select name="uiAcceptance"><option value="manual">Manual</option><option value="delegada">Delegada</option></select>
+          </label>
+          <label class="local-field">Aviso
+            <select name="notice"><option value="no">No</option><option value="sí">Sí</option></select>
+          </label>
+          <label class="local-field">Chat de revisión
+            <select name="reviewChat"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select>
+          </label>
+          <label class="local-field local-wide">Rutas con revisión
+            <input name="reviewPaths" type="text" maxlength="4096" spellcheck="false" required>
+          </label>
+        </div>
+        <button type="submit" class="local-button local-primary" disabled>Guardar ajustes</button>
+        <p class="local-note">Los ajustes se guardan en un commit local.</p>
+      </form>
+    </details>
+
+    <details id="local-decisions-panel" class="card local-details">
+      <summary><h3>Responder decisiones</h3><span id="local-decision-count" class="badge badge--pending" hidden></span></summary>
+      <form id="local-decision" class="local-form">
+        <label class="local-field">Decisión <select name="id" required></select></label>
+        <div id="local-decision-detail" class="local-decision-detail" hidden>
+          <p id="local-decision-question"></p>
+          <p id="local-decision-recommendation" class="local-note"></p>
+        </div>
+        <label class="local-field">Respuesta
+          <select name="choice">
+            <option value="recomendacion">Aceptar recomendación</option>
+            <option value="respuesta">Escribir mi respuesta</option>
+          </select>
+        </label>
+        <label class="local-field" id="local-answer" hidden>Tu respuesta
+          <textarea name="answer" rows="3" maxlength="2000"></textarea>
+        </label>
+        <button type="submit" class="local-button local-primary" disabled>Guardar respuesta</button>
+      </form>
+    </details>
+
+    <details id="local-reviews-panel" class="card local-details">
+      <summary><h3>Revisión manual</h3></summary>
+      <form id="local-review" class="local-form">
+        <label class="local-field">Módulo para revisar <select name="id" required></select></label>
+        <button type="button" id="local-prepare" class="local-button" disabled>Preparar revisión</button>
+        <p id="local-review-help" class="local-note">Se copia el prompt y se abre el chat elegido.</p>
+        <label class="local-field">Resultado de la revisión
+          <textarea name="result" rows="5" maxlength="65536" required aria-describedby="local-result-help"></textarea>
+        </label>
+        <p id="local-result-help" class="local-note">Empieza por OK o por Hallazgos con 1–3 puntos numerados.</p>
+        <button type="submit" class="local-button local-primary" disabled>Guardar resultado</button>
+      </form>
+    </details>
+  </div>
+</section>

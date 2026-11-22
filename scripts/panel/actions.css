@@ -1,0 +1,123 @@
+h1 + #duostudy-actions { margin-top: 18px; }
+
+#duostudy-actions {
+  display: grid;
+  gap: 12px;
+  margin-bottom: clamp(24px, 4vw, 42px);
+  min-width: 0;
+}
+
+#duostudy-actions .local-now {
+  display: grid;
+  gap: 15px;
+  background: #f6fbf1;
+  border-color: #c8dfbd;
+}
+
+#duostudy-actions .local-now-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 16px;
+}
+
+#duostudy-actions .local-now-top h2 { margin-bottom: 5px; }
+#duostudy-actions .local-note { color: var(--muted); font-size: .91rem; overflow-wrap: anywhere; }
+#duostudy-actions .local-run, #duostudy-actions .local-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+#duostudy-actions .local-run { align-items: end; gap: 10px 15px; }
+#duostudy-actions .local-target { flex: 0 1 310px; min-width: 190px; }
+#duostudy-actions .local-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 10px;
+}
+#duostudy-actions .local-details { padding: 0; }
+#duostudy-actions .local-details > summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 10px 14px;
+  cursor: pointer;
+  list-style: none;
+  border-radius: inherit;
+}
+#duostudy-actions .local-details > summary::-webkit-details-marker { display: none; }
+#duostudy-actions .local-details > summary::before {
+  content: '';
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 2px solid var(--green-ink);
+  border-bottom: 2px solid var(--green-ink);
+  transform: rotate(-45deg);
+  margin-right: 3px;
+}
+#duostudy-actions .local-details[open] > summary::before { transform: rotate(45deg); }
+#duostudy-actions .local-details > summary:hover { background: var(--pale); }
+#duostudy-actions .local-details > summary:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 3px;
+}
+#duostudy-actions .local-details .badge { margin-inline-start: auto; }
+#duostudy-actions .local-form {
+  display: grid;
+  gap: 11px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid var(--line);
+}
+#duostudy-actions .local-settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+#duostudy-actions .local-wide { grid-column: 1 / -1; }
+#duostudy-actions .local-field { display: grid; min-width: 0; gap: 4px; font-size: .87rem; font-weight: 820; }
+#duostudy-actions .local-field :is(input, select, textarea) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 8px;
+  border: 1px solid #a5bca5;
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 650;
+}
+#duostudy-actions .local-field textarea { resize: vertical; }
+#duostudy-actions textarea:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+#duostudy-actions .local-button {
+  justify-self: start;
+  min-height: 40px;
+  padding: 6px 11px;
+  border: 1px solid #a5bca5;
+  border-radius: 9px;
+  background: var(--paper);
+  color: var(--green-ink);
+  font-size: .88rem;
+  font-weight: 850;
+  text-align: center;
+}
+#duostudy-actions .local-button:not(:disabled):hover { background: var(--pale); }
+#duostudy-actions .local-primary { background: #ebf7df; border-color: #99c788; }
+#duostudy-actions .local-danger { color: #8c2e25; }
+#duostudy-actions .local-button:disabled { color: var(--muted); background: #edf1ec; border-color: var(--line); }
+#duostudy-actions .local-failure {
+  padding: 12px;
+  border: 1px solid #e7b7ac;
+  border-radius: 10px;
+  background: #fff4ef;
+}
+#duostudy-actions .local-decision-detail { padding: 9px; border-radius: 8px; background: var(--pale); overflow-wrap: anywhere; }
+#duostudy-actions .local-decision-detail .local-note { margin-top: 3px; }
+#duostudy-actions .local-feedback { padding: 8px 10px; border-radius: 8px; background: var(--green-pale); color: #22581a; overflow-wrap: anywhere; }
+#duostudy-actions .local-feedback.local-error { background: #ffebe5; color: #8c2e25; }
+
+@media (max-width: 860px) {
+  #duostudy-actions .local-options { grid-template-columns: 1fr; }
+}
+@media (max-width: 540px) {
+  #duostudy-actions .local-target { flex-basis: 100%; }
+  #duostudy-actions .local-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  #duostudy-actions .local-buttons .local-button { width: 100%; }
+}

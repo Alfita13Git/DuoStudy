@@ -129,6 +129,9 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Panel visual del roadmap
 
+- Para uso diario: `node scripts/panel/server.mjs` y abre la URL que imprime.
+- Los ajustes del panel se guardan en un commit local de configuración. Aviso admite «sí» o «no». Chat de revisión permite ChatGPT o Claude.
+- Parar solicita un punto de control seguro. La acción de revisión copia el prompt al portapapeles y abre el proveedor seleccionado.
 - La tanda regenera el panel tras cada fase y antes de salir.
 - Fuera de la tanda, al aceptar un módulo, ejecuta `node scripts/roadmap/build.mjs`.
 - `docs/roadmap.html` es un fichero generado localmente y no se comitea. Se abre desde disco.

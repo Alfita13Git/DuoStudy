@@ -72,7 +72,7 @@ function sections(markdown) {
   return result;
 }
 
-function readModuleRows(roadmap) {
+export function readModuleRows(roadmap) {
   return sections(roadmap).flatMap(({ title, body }) => {
     const rows = tableRows(body, ['Paso', 'Micro-módulo', 'Hecho cuando']);
     return (rows ?? []).filter(([id]) => moduleId.test(id))
@@ -369,9 +369,10 @@ function readDecisionSources(root, ids, contextSections) {
     const match = entry.match(/^([A-Z]\d{1,2}[a-z]?)\.\s+(.+)/u);
     return match ? [{ id: match[1], text: match[2], state: 'pendiente' }] : [];
   });
-  const pending = decisions.filter(({ state }) => state === 'pendiente')
+  const latestDecisions = new Map(decisions.map((decision) => [decision.id, decision]));
+  const pending = [...latestDecisions.values()].filter(({ state }) => state === 'pendiente')
     .map(({ id, text, state }) => ({ id, text, state }));
-  const stillOpen = extra.filter(({ id }) => !decisions.some((decision) => decision.id === id && decision.state !== 'pendiente'));
+  const stillOpen = extra.filter(({ id }) => !latestDecisions.has(id) || latestDecisions.get(id).state === 'pendiente');
   const openDecisions = decisionRows !== null || contextDecisions !== undefined
     ? [...new Map([...pending, ...stillOpen].map((decision) => [decision.id, decision])).values()]
     : null;

@@ -4,7 +4,8 @@ param(
     [ValidatePattern('^M[0-9]{2}$')][string]$Modulo,
     [ValidateRange(1, 5)][int]$HastaFase = 5,
     [switch]$Simulacro,
-    [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar
+    [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar,
+    [ValidatePattern('^M[0-9]{2}$')][string]$Fallo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -14,6 +15,10 @@ $logs = Join-Path $PSScriptRoot 'logs'
 $nl = [Environment]::NewLine
 $utf8 = [Text.UTF8Encoding]::new($false)
 $uiWaitReason = 'pendiente de aceptación en navegador'
+$panelJob = $env:DUOSTUDY_PANEL_JOB
+$panelPath = if ($panelJob -match '\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z') {
+    Join-Path $logs "panel-$panelJob"
+}
 $decisionFiles = @('docs/cola-decisiones.md', 'docs/decisions.md')
 $claudeArgs = @('-p', '--permission-mode', 'plan', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--setting-sources', '', '--no-session-persistence', '--no-chrome')
@@ -24,6 +29,12 @@ function Write-Text($Path, [string]$Content) {
     $tempPath = Join-Path $parent ([IO.Path]::GetRandomFileName() + '.tmp')
     [IO.File]::WriteAllText($tempPath, $Content, $utf8)
     [IO.File]::Move($tempPath, $Path, $true)
+}
+
+function Assert-PanelRunning {
+    if ($panelPath -and !$Simulacro -and (Test-Path -LiteralPath "$panelPath.stop" -PathType Leaf)) {
+        throw [OperationCanceledException]::new('Parada solicitada desde el panel.')
+    }
 }
 
 function Invoke-Git {
@@ -85,6 +96,17 @@ function Stop-ForUIAcceptance {
     Show-UIAcceptance
 }
 
+function Register-UIFailure {
+    Assert-PanelRunning
+    $original = [IO.File]::ReadAllText((Join-Path $repo $ficha))
+    $quoted = ($failureNote -split '\r?\n' | ForEach-Object { '> ' + $_ }) -join $nl
+    $date = [DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm zzz')
+    $entry = "## Fallo comprobado en navegador — $date$nl$nl$quoted$nl"
+    Write-Text (Join-Path $repo $ficha) ($original.TrimEnd() + $nl * 2 + $entry)
+    Save-Run 'parado' $uiWaitReason -Remember
+    Write-Host "$id — fallo anotado en $ficha. La aceptación sigue pendiente."
+}
+
 function Assert-Scope([string[]]$Allowed, [switch]$AllowRun) {
     $unexpected = @(Get-Changed | Where-Object {
         $_.Path -notin $Allowed -and !($AllowRun -and $_.Path -eq $runRelative)
@@ -117,6 +139,9 @@ function Save-Run($State, $Reason, [switch]$Remember) {
     if ($Remember) {
         $journal.head = Invoke-Git rev-parse HEAD
         $journal.snapshot = @(Get-Snapshot)
+        $journal.reviewHash = if (Test-Path -LiteralPath $reviewRelative -PathType Leaf) {
+            (Get-FileHash -LiteralPath $reviewRelative).Hash
+        } else { '-' }
     }
     $run.estado = $State
     $run.motivo = $Reason
@@ -127,7 +152,7 @@ function Save-Run($State, $Reason, [switch]$Remember) {
 
 function Assert-Resume {
     $head = Invoke-Git rev-parse HEAD
-    $operatorFiles = if ($run.motivo -like 'Decisión bloqueante:*') { $decisionFiles } else { @() }
+    $operatorFiles = @(if ($run.estado -eq 'parado') { $decisionFiles })
     if ($head -ne $journal.head) {
         & git -C $repo merge-base --is-ancestor $journal.head $head
         $descends = $LASTEXITCODE -eq 0
@@ -149,11 +174,15 @@ function Assert-Resume {
             $run.commit = $commit
         }
     }
+    $exceptions = $operatorFiles
+    if ($reviewer -eq 'manual' -and $run.estado -in @('parado', 'pendiente') -and (Test-PanelReviewChange)) {
+        $exceptions += $reviewRelative
+    }
     $saved = @($journal.snapshot | Where-Object {
         $line = $_
-        !($operatorFiles | Where-Object { $line -match ('\s' + [regex]::Escape($_) + '(?:\s|$)') })
+        !($exceptions | Where-Object { $line -match ('\s' + [regex]::Escape($_) + '(?:\s|$)') })
     })
-    if (($saved -join $nl) -cne (@(Get-Snapshot $operatorFiles) -join $nl)) {
+    if (($saved -join $nl) -cne (@(Get-Snapshot $exceptions) -join $nl)) {
         throw 'Cambios ajenos al punto de control. Revisa git status antes de reanudar.'
     }
 }
@@ -226,6 +255,7 @@ function Assert-Process($Result, $Label, $Trace) {
 }
 
 function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '', [switch]$KeepFrontend) {
+    Assert-PanelRunning
     $name = "$id-f$Phase$Suffix"
     $outputFile = Join-Path $logs "$name.md"
     $trace = Join-Path $logs "$name.log"
@@ -267,6 +297,7 @@ function Get-PhasePrompt($Phase, $Extra = '') {
 }
 
 function Test-Product($Phase, $Suffix = '') {
+    Assert-PanelRunning
     $before = @(Get-Snapshot)
     $head = Invoke-Git rev-parse HEAD
     $commands = @(
@@ -293,13 +324,24 @@ function Test-Product($Phase, $Suffix = '') {
         throw 'El árbol de Git cambió durante las pruebas.'
     }
     $run.pruebas = if ($failed) { 'fallo' } else { 'ok' }
+    Assert-PanelRunning
     $failed
 }
 
+function Get-RetrySuffix($Attempt) {
+    switch ($Attempt) {
+        0 { return '' }
+        1 { return '-reintento' }
+        default { return "-reintento$Attempt" }
+    }
+}
+
 function Assert-Tests($Phase) {
-    $failures = @(Test-Product $Phase)
-    if ($failures) { $failures = @(Test-Product $Phase '-reintento') }
-    if ($failures) { throw "Pruebas fallidas en $($failures -join ', ') tras el reintento. Consulta $logs." }
+    for ($attempt = 0; $attempt -le $retries; $attempt++) {
+        $failures = @(Test-Product $Phase (Get-RetrySuffix $attempt))
+        if (!$failures) { return }
+    }
+    throw "Pruebas fallidas en $($failures -join ', ') tras $($retries + 1) intento(s). Consulta $logs."
 }
 
 function Get-CommitPaths($Commit) {
@@ -308,6 +350,7 @@ function Get-CommitPaths($Commit) {
 }
 
 function New-ModuleCommit($Subject, [string[]]$Allowed, [switch]$IncludeRun) {
+    Assert-PanelRunning
     Assert-Scope $Allowed -AllowRun
     Assert-Decisions
     $paths = @(Get-Changed | Where-Object { $IncludeRun -or $_.Path -ne $runRelative } | ForEach-Object Path)
@@ -356,7 +399,56 @@ function Get-ReviewResult($Body) {
     throw 'Formato de revisión inválido: primera línea OK o Hallazgos y hasta tres puntos numerados.'
 }
 
+function Get-PanelReviewSection($Target, $Body) {
+    "## Revisión de $($Target)`n`n" + ($Body.Trim() -replace "`r`n", "`n") + "`n"
+}
+
+function Test-PanelReviewChange {
+    $again = $run.fase -eq 5 -and $journal.correction -in @('probada', 'con hallazgos') -and !$journal.verified
+    if (($run.fase -ne 4 -or $run.revision -eq 'no aplica') -and !$again) { return $false }
+    if (!$journal.base -or !$run.commit) { return $false }
+    $change = Get-Changed | Where-Object Path -eq $reviewRelative
+    if (!$change -or $change.Status[0] -notin @(' ', '?')) { return $false }
+
+    $suffix = if ($again) { '-verificacion' } else { '' }
+    $folder = Join-Path $logs $id
+    $binding = Join-Path $folder "objetivo$suffix.txt"
+    $resultPath = Join-Path $folder "resultado$suffix.md"
+    $target = "$($journal.base)..$($run.commit)"
+    if (!(Test-Path -LiteralPath $binding -PathType Leaf) -or
+        !(Test-Path -LiteralPath $resultPath -PathType Leaf) -or
+        !(Test-Path -LiteralPath $reviewRelative -PathType Leaf) -or
+        [IO.File]::ReadAllText($binding) -cne $target) { return $false }
+
+    $body = [IO.File]::ReadAllText($resultPath)
+    try { $null = Get-ReviewResult $body } catch { return $false }
+    $section = Get-PanelReviewSection $target $body
+    $content = $utf8.GetString([IO.File]::ReadAllBytes((Join-Path $repo $reviewRelative)))
+    if (!$again) { return $content -ceq $section }
+
+    $previousHash = $journal.reviewHash
+    if (!$previousHash) {
+        $pathPattern = '^.{2} ' + [regex]::Escape($reviewRelative) + ' ([0-9a-fA-F]{64}|-)$'
+        foreach ($line in $journal.snapshot) {
+            if ($line -match $pathPattern) { $previousHash = $Matches[1]; break }
+        }
+    }
+    if ($previousHash -eq '-') { return $content -ceq $section }
+    $tail = "`n" + $section
+    if (!$previousHash -or !$content.EndsWith($tail, [StringComparison]::Ordinal)) { return $false }
+
+    $prior = $content.Substring(0, $content.Length - $tail.Length)
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = [BitConverter]::ToString($sha256.ComputeHash($utf8.GetBytes($prior))).Replace('-', '')
+        return $hash -eq $previousHash
+    } finally {
+        $sha256.Dispose()
+    }
+}
+
 function Invoke-Review([switch]$Again) {
+    Assert-PanelRunning
     $head = Invoke-Git rev-parse HEAD
     $reviewedCommit = $run.commit
     $suffix = if ($Again) { '-verificacion' } else { '' }
@@ -407,10 +499,19 @@ function Invoke-Review([switch]$Again) {
         throw 'La revisión de solo lectura cambió el árbol de trabajo.'
     }
     $result = Get-ReviewResult $body
-    $header = "## Revisión de $($journal.base)..$reviewedCommit"
-    $report = "$header$nl$nl$body$nl"
-    if ($Again -and (Test-Path -LiteralPath $reviewRelative)) {
-        $report = [IO.File]::ReadAllText((Join-Path $repo $reviewRelative)).TrimEnd() + $nl * 2 + $report
+    $target = "$($journal.base)..$reviewedCommit"
+    $previous = if (Test-Path -LiteralPath $reviewRelative -PathType Leaf) {
+        [IO.File]::ReadAllText((Join-Path $repo $reviewRelative))
+    }
+    if ($reviewer -eq 'manual' -and $previous) {
+        $section = Get-PanelReviewSection $target $body
+        if (($previous -replace "`r`n", "`n").EndsWith($section, [StringComparison]::Ordinal)) {
+            return $result
+        }
+    }
+    $report = "## Revisión de $target$nl$nl$body$nl"
+    if ($Again -and $previous) {
+        $report = $previous.TrimEnd() + $nl * 2 + $report
     }
     Write-Text (Join-Path $repo $reviewRelative) $report
     return $result
@@ -465,6 +566,11 @@ function Invoke-Module {
             }
             $journal.snapshot = @(Get-Snapshot)
         }
+        Assert-PanelRunning
+        if ($Fallo) {
+            Register-UIFailure
+            return
+        }
         Assert-Decisions
         $phaseAllowed = @($ficha) + $decisionFiles
         $scopeFile = Join-Path $logs "$id-alcance.txt"
@@ -487,6 +593,7 @@ function Invoke-Module {
             }
         }
         for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
+            Assert-PanelRunning
             if ((Get-Content -Raw -LiteralPath 'docs/tanda.md') -cne $tanda) { throw 'La autorización de tanda cambió durante la ejecución.' }
             Assert-Decisions
             Save-Run 'en curso' "Fase $phase en curso." -Remember
@@ -505,19 +612,18 @@ function Invoke-Module {
                 2 {
                     while ($true) {
                         if ($journal.phase2 -gt 0) {
-                            $suffix = if ($journal.phase2 -eq 2) { '-reintento' } else { '' }
-                            $failures = @(Test-Product 2 $suffix)
+                            $failures = @(Test-Product 2 (Get-RetrySuffix ($journal.phase2 - 1)))
                             Assert-Scope $moduleFiles -AllowRun
                             if (!$failures) { break }
                             if ($journal.phase2 -ge (1 + $retries)) {
-                                throw "Pruebas fallidas en $($failures -join ', ') tras el reintento. Consulta $logs."
+                                throw "Pruebas fallidas en $($failures -join ', ') tras $($journal.phase2) intento(s). Consulta $logs."
                             }
                         }
                         $extra = "Archivos previstos para esta fase: $($moduleFiles -join ', ')."
                         if ($journal.phase2 -gt 0) {
                             $extra += " Corrige solo fallos propios; revisa los logs de pruebas de fase 2 para $id."
                         }
-                        $attemptSuffix = if ($journal.phase2 -gt 0) { '-reintento' } else { '' }
+                        $attemptSuffix = Get-RetrySuffix $journal.phase2
                         $null = Invoke-Codex 2 (Get-PhasePrompt 2 $extra) $moduleFiles $attemptSuffix
                         $journal.phase2++
                         Save-Run 'en curso' 'Implementación comprobada en Git.' -Remember
@@ -648,10 +754,15 @@ function Invoke-Module {
                 }
             }
             Update-Roadmap "$id fase $phase"
+            if ($run.estado -ne 'hecho') { Assert-PanelRunning }
         }
     } catch {
         $reason = $_.Exception.Message
         Save-Run 'parado' $reason
+        if ($_.Exception -is [OperationCanceledException]) {
+            Write-Host "$id — $reason"
+            return
+        }
         $failure = [InvalidOperationException]::new("$id fase $($run.fase) — $reason", $_.Exception)
         $failure.Data['ParadaRegistrada'] = $true
         throw $failure
@@ -665,7 +776,7 @@ $roadmapStopModule = $null
 try {
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
     $fields = @{}
-    $known = @('Límite', 'Revisor', 'Reintentos', 'Modelo', 'Aceptación UI', 'Rutas con revisión')
+    $known = @('Límite', 'Revisor', 'Reintentos', 'Modelo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
     foreach ($line in ($tanda -split '\r?\n')) {
         if (!$line.Trim()) { continue }
         if ($line -notmatch '^([^:]+):\s*(.*?)\s*$') { throw "Línea inválida en docs/tanda.md: $line" }
@@ -677,9 +788,11 @@ try {
     $reviewer = $fields['Revisor']
     $model = $fields['Modelo']
     $uiMode = $fields['Aceptación UI'] ?? 'manual'
-    if ($limit -cnotmatch '^M[0-9]{2}$' -or $reviewer -cnotin @('codex', 'claude', 'manual') -or $fields['Reintentos'] -ne '1') {
-        throw 'Formato inválido en docs/tanda.md. Se requieren Límite, Revisor y Reintentos: 1.'
+    if ($limit -cnotmatch '^M[0-9]{2}$' -or $reviewer -cnotin @('codex', 'claude', 'manual') -or $fields['Reintentos'] -cnotmatch '^[0-3]$') {
+        throw 'Formato inválido en docs/tanda.md. Se requieren Límite, Revisor y Reintentos entre 0 y 3.'
     }
+    if (($fields['Aviso'] ?? 'no') -cnotin @('sí', 'no')) { throw '«Aviso» debe ser sí o no.' }
+    if (($fields['Chat de revisión'] ?? 'chatgpt') -cnotin @('chatgpt', 'claude')) { throw '«Chat de revisión» debe ser chatgpt o claude.' }
     if ($model -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]*$') { throw 'Configura un identificador válido en «Modelo» de docs/tanda.md.' }
     if ($uiMode -cnotin @('manual', 'delegada')) { throw '«Aceptación UI» debe ser manual o delegada.' }
     $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
@@ -704,6 +817,20 @@ try {
     if ($limit -notin $roadmap) { throw "$limit no aparece en roadmap.md." }
     $modules = @($roadmap | Select-Object -First (1 + [array]::IndexOf($roadmap, $limit)))
     if (($modules | Sort-Object -Unique).Count -ne $modules.Count) { throw 'Hay módulos duplicados en el tramo autorizado del roadmap.' }
+    if ($Fallo) {
+        $Fallo = $Fallo.ToUpperInvariant()
+        if ($Aceptar -or ($Modulo -and $Modulo -ne $Fallo)) { throw '«-Fallo» debe indicar por sí solo el módulo de la tanda.' }
+        $Modulo = $Fallo
+        if (!$Simulacro) {
+            if (!$panelPath -or !(Test-Path -LiteralPath "$panelPath.fallo.txt" -PathType Leaf)) {
+                throw 'Falta la nota del fallo registrada desde el panel.'
+            }
+            $failureNote = [IO.File]::ReadAllText("$panelPath.fallo.txt").Trim()
+            if (!$failureNote -or $failureNote.Length -gt 2000 -or $failureNote -match '[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]') {
+                throw 'La nota del fallo debe contener entre 1 y 2000 caracteres de texto.'
+            }
+        }
+    }
     if ($Aceptar) {
         $Aceptar = $Aceptar.ToUpperInvariant()
         if ($Modulo -and $Modulo -ne $Aceptar) { throw '«-Modulo» y «-Aceptar» deben indicar el mismo módulo.' }
@@ -726,6 +853,7 @@ try {
     }
     Write-Host "Tanda hasta $limit · revisión $reviewer"
     foreach ($id in $modules) {
+        Assert-PanelRunning
         $ficha = "docs/modules/$id.md"
         $runRelative = "docs/runs/$id.json"
         $runPath = Join-Path $repo $runRelative
@@ -742,6 +870,13 @@ try {
         }
         if ($Aceptar -and ($run.fase -lt 3 -or $run.estado -eq 'hecho' -or $uiCheckpoint -notin @('pendiente', 'aceptada'))) {
             throw "$id carece de una aceptación de interfaz que se pueda reanudar."
+        }
+        if ($Fallo -and ($run.fase -ne 3 -or $run.estado -ne 'parado' -or $uiCheckpoint -cne 'pendiente' -or $run.commit)) {
+            throw "$id carece de una aceptación de interfaz pendiente en la que anotar el fallo."
+        }
+        if ($Fallo -and $Simulacro) {
+            Write-Host "$id — se anotaría el fallo de navegador y se mantendría la pausa."
+            break
         }
         if ($run.estado -eq 'hecho') {
             $pendingClosure = !$Simulacro -and (Test-Path -LiteralPath $journalPath) -and
@@ -784,8 +919,12 @@ try {
     }
 } catch {
     if (!$_.Exception.Data['ParadaRegistrada']) { $roadmapStopReason = $_.Exception.Message }
-    [Console]::Error.WriteLine($_.Exception.Message)
-    exit 1
+    if ($_.Exception -is [OperationCanceledException]) {
+        Write-Host $_.Exception.Message
+    } else {
+        [Console]::Error.WriteLine($_.Exception.Message)
+        exit 1
+    }
 } finally {
     try {
         Update-Roadmap 'salida de la tanda' $roadmapStopReason $roadmapStopModule
