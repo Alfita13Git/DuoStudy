@@ -144,6 +144,39 @@ function Invoke-Logged($Executable, [string[]]$Arguments, $Trace, [string]$Input
     [pscustomobject]@{ Code = $code; Text = $body }
 }
 
+function Update-Roadmap($Moment, $StopReason, $StopModule) {
+    if ($Simulacro) {
+        Write-Host 'node scripts/roadmap/build.mjs'
+        return
+    }
+
+    $previousExit = $global:LASTEXITCODE
+    $trace = Join-Path $logs 'roadmap.log'
+    try {
+        $arguments = @('scripts/roadmap/build.mjs')
+        if ($StopReason) { $arguments += @('--pausa-tanda', $StopReason, $StopModule) }
+        $output = & node @arguments 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "Node salió con código $LASTEXITCODE. $($output -join $nl)" }
+        if ($output) { Write-Host ($output -join $nl) }
+    } catch {
+        $warning = "Aviso del panel ($Moment): $($_.Exception.Message)"
+        Write-Warning $warning -WarningAction Continue
+        try {
+            [void][IO.Directory]::CreateDirectory($logs)
+            $timestamp = [DateTimeOffset]::Now.ToString('o')
+            Add-Content -LiteralPath $trace -Encoding utf8 -Value "[$timestamp] $warning"
+        } catch {
+            Write-Warning "No se pudo escribir el aviso del panel en $trace. $($_.Exception.Message)" -WarningAction Continue
+        }
+    } finally {
+        $global:LASTEXITCODE = $previousExit
+    }
+}
+
+function Get-PhaseLimitReason {
+    "Límite de fases ($HastaFase) alcanzado. Pendiente la fase $($run.fase)."
+}
+
 function Assert-Process($Result, $Label, $Trace) {
     if ($Result.Code -eq 0) { return }
     $cause = switch -Regex ($Result.Text) {
@@ -375,7 +408,7 @@ function Invoke-Module {
         Assert-Decisions
         $phaseAllowed = @($ficha) + $decisionFiles
         $scopeFile = Join-Path $logs "$id-alcance.txt"
-        $closureFiles = @('context.md', 'docs/roadmap.html', $reviewRelative) + $decisionFiles
+        $closureFiles = @('context.md', $reviewRelative) + $decisionFiles
         for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
             if ((Get-Content -Raw -LiteralPath 'docs/tanda.md') -cne $tanda) { throw 'La autorización de tanda cambió durante la ejecución.' }
             Assert-Decisions
@@ -469,7 +502,7 @@ function Invoke-Module {
                         Save-Run 'en curso' 'Revisión de la corrección OK.' -Remember
                     }
                     if (!$journal.closing) {
-                        $extra = "Commit verificado: $($run.commit). Revisión registrada: $($run.revision). Solo actualiza context.md, regenera docs/roadmap.html mediante el generador existente si lo hay y da el informe de cinco líneas. No modifiques código."
+                        $extra = "Commit verificado: $($run.commit). Revisión registrada: $($run.revision). Solo actualiza context.md y da el informe de cinco líneas. El ejecutor regenera el panel. No modifiques código."
                         $response = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $closureFiles
                         Save-Run 'en curso' 'Cambios de cierre comprobados en Git.' -Remember
                         $headers = @('Módulo en curso','Estado de módulos','Autorizaciones vigentes','Decisiones abiertas','Próxima acción')
@@ -493,7 +526,11 @@ function Invoke-Module {
             }
             if ($phase -lt 5) {
                 $run.fase = $phase + 1
-                Save-Run 'pendiente' "Fase $phase completada." -Remember
+                if ($phase -eq $HastaFase) {
+                    Save-Run 'parado' (Get-PhaseLimitReason) -Remember
+                } else {
+                    Save-Run 'pendiente' "Fase $phase completada." -Remember
+                }
                 if ($phase -eq 3) {
                     # El registro apunta al commit del módulo, por eso se guarda en el commit siguiente.
                     try {
@@ -506,15 +543,21 @@ function Invoke-Module {
                     }
                 }
             }
+            Update-Roadmap "$id fase $phase"
         }
     } catch {
-        Save-Run 'parado' $_.Exception.Message
-        throw "$id fase $($run.fase) — $($_.Exception.Message)"
+        $reason = $_.Exception.Message
+        Save-Run 'parado' $reason
+        $failure = [InvalidOperationException]::new("$id fase $($run.fase) — $reason", $_.Exception)
+        $failure.Data['ParadaRegistrada'] = $true
+        throw $failure
     }
 }
 
 Push-Location -LiteralPath $repo
 $lock = $null
+$roadmapStopReason = $null
+$roadmapStopModule = $null
 try {
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
     $settings = [regex]::Match($tanda, '\ALímite: (M\d{2})\r?\nRevisor: (codex|claude|manual)\r?\nReintentos: (1)\s*\z')
@@ -562,11 +605,20 @@ try {
                 (Get-Changed | Where-Object Path -eq $runRelative)
             if (!$pendingClosure) { Write-Host "$id — hecho, se omite."; continue }
         }
-        if ([int]$run.fase -gt $HastaFase) { Write-Host "$id — siguiente fase: $($run.fase)."; break }
+        if ([int]$run.fase -gt $HastaFase) {
+            Write-Host "$id — siguiente fase: $($run.fase)."
+            if ($run.estado -ne 'parado') {
+                $roadmapStopReason = Get-PhaseLimitReason
+                $roadmapStopModule = $id
+            }
+            break
+        }
         if ($Simulacro) {
             for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
-                if ($phase -eq 4 -and $run.fase -ge 4 -and $run.revision -eq 'no aplica') { continue }
-                Show-Plan $phase
+                if (!($phase -eq 4 -and $run.fase -ge 4 -and $run.revision -eq 'no aplica')) {
+                    Show-Plan $phase
+                }
+                Update-Roadmap "$id fase $phase"
             }
             continue
         }
@@ -574,9 +626,14 @@ try {
         if ($run.estado -ne 'hecho') { break }
     }
 } catch {
+    if (!$_.Exception.Data['ParadaRegistrada']) { $roadmapStopReason = $_.Exception.Message }
     [Console]::Error.WriteLine($_.Exception.Message)
     exit 1
 } finally {
-    if ($lock) { $lock.Dispose() }
-    Pop-Location
+    try {
+        Update-Roadmap 'salida de la tanda' $roadmapStopReason $roadmapStopModule
+    } finally {
+        if ($lock) { $lock.Dispose() }
+        Pop-Location
+    }
 }

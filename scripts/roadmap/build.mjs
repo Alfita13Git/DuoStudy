@@ -1,4 +1,5 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readRoadmap } from './data.mjs';
@@ -41,6 +42,15 @@ function loadNunito() {
 }
 
 const { commits, ...data } = readRoadmap(root);
+const [flag, stopReason, stopModule] = process.argv.slice(2);
+if (flag === '--pausa-tanda' && stopReason) {
+  data.batch = {
+    ...data.batch,
+    state: 'parada',
+    reason: stopReason,
+    blockedModule: data.modules.some(({ id }) => id === stopModule) ? stopModule : null,
+  };
+}
 const latest = commits[0];
 const snapshot = latest ? { short: latest.short, date: latest.date } : null;
 const json = JSON.stringify({ ...data, commits, snapshot })
@@ -62,6 +72,12 @@ html = html.trimEnd() + '\n';
 if (existsSync(output) && readFileSync(output, 'utf8') === html) {
   console.log('docs/roadmap.html ya está actualizado.');
 } else {
-  writeFileSync(output, html, 'utf8');
+  const temporary = output + '.' + randomUUID() + '.tmp';
+  try {
+    writeFileSync(temporary, html, 'utf8');
+    renameSync(temporary, output);
+  } finally {
+    rmSync(temporary, { force: true });
+  }
   console.log('Regenerado docs/roadmap.html (' + data.total + ' módulos).');
 }

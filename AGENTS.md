@@ -127,7 +127,9 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Panel visual del roadmap
 
-- En la fase 5, ejecuta `node scripts/roadmap/build.mjs` y comprueba que `docs/roadmap.html` se actualiza. El HTML se abre desde disco y refleja las fuentes disponibles en el momento de la generación.
+- La tanda regenera el panel tras cada fase y antes de salir.
+- Fuera de la tanda, al aceptar un módulo, ejecuta `node scripts/roadmap/build.mjs`.
+- `docs/roadmap.html` es un fichero generado localmente y no se comitea. Se abre desde disco.
 
 ## Segunda revisión
 

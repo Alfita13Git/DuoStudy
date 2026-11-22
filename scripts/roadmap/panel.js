@@ -3,6 +3,13 @@
 const data = JSON.parse(document.getElementById('roadmap-data').textContent);
 const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
 const byId = new Map(data.modules.map(module => [module.id, module]));
+const refreshSwitch = document.getElementById('auto-refresh');
+const refreshFragment = '#roadmap?';
+const savedView = new URLSearchParams(window.location.hash.startsWith(refreshFragment)
+  ? window.location.hash.slice(refreshFragment.length) : '');
+refreshSwitch.checked = savedView.get('actualizar') === '1';
+let activeTab = tabs.find(tab => refreshSwitch.checked && tab.getAttribute('aria-controls') === savedView.get('vista')) || tabs[0];
+let reloadTimer;
 const amount = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 });
 const percent = new Intl.NumberFormat('es-ES', { style: 'percent', maximumFractionDigits: 1 });
 const dateShort = new Intl.DateTimeFormat('es-ES', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -12,7 +19,8 @@ const monthShort = new Intl.DateTimeFormat('es-ES', { month: 'short', year: '2-d
 const svgNamespace = 'http://www.w3.org/2000/svg';
 const phaseNames = ['Preparar', 'Implementar', 'Aceptar', 'Revisión', 'Cierre'];
 const dayMs = 86400000;
-let selectedModule = data.modules.find(module => module.state === 'en curso' || module.state === 'parado') ||
+let selectedModule = (refreshSwitch.checked && byId.get(savedView.get('modulo'))) ||
+  data.modules.find(module => module.state === 'en curso' || module.state === 'parado') ||
   data.modules.find(module => module.id === data.batch.limit) || data.modules[0];
 let zoom = 'week';
 
@@ -196,7 +204,6 @@ function decisionList(decisions) {
 
 function queueList(queue) {
   if (!Array.isArray(queue)) return unknown();
-  if (!queue.length) return element('p', 'muted', 'Sin entradas en la cola.');
   const list = element('ul', 'queue-items');
   for (const entry of queue) {
     const item = element('li');
@@ -213,13 +220,31 @@ function queueList(queue) {
 function renderSummary() {
   const panel = document.getElementById('resumen');
   panel.classList.add('panel-stack');
-  const stats = element('div', 'stats');
-  const inProgress = metric('Módulo en curso', shown(data.inProgress), 'current', '', true);
-  const activeModule = byId.get(data.inProgress);
-  if (activeModule) {
-    const link = moduleButton(activeModule, activeModule.title);
-    link.classList.add('metric-note');
-    inProgress.append(link);
+  const idle = data.inProgress === 'Ninguno';
+  const stats = element('div', 'stats' + (idle ? ' stats--idle' : ''));
+  if (idle) {
+    const current = element('section', 'card summary-compact summary-compact--current');
+    current.setAttribute('aria-label', 'Módulo en curso');
+    const status = element('p');
+    status.append(element('strong', '', 'Ninguno'));
+    const nextIndex = data.modules.findIndex(module => module.accepted !== true);
+    const next = data.modules[nextIndex];
+    if (next?.accepted === false) {
+      const limitIndex = data.modules.findIndex(module => module.id === data.batch.limit);
+      const authorization = limitIndex >= 0 && nextIndex > limitIndex ? ', requiere autorización' : '';
+      status.append(' · próximo: ' + next.id + authorization);
+    }
+    current.append(icon('current'), status);
+    panel.append(current);
+  } else {
+    const inProgress = metric('Módulo en curso', shown(data.inProgress), 'current', '', true);
+    const activeModule = byId.get(data.inProgress);
+    if (activeModule) {
+      const link = moduleButton(activeModule, activeModule.title);
+      link.classList.add('metric-note');
+      inProgress.append(link);
+    }
+    stats.append(inProgress);
   }
   const acceptedKnown = finite(data.acceptedCount) && finite(data.total) && data.total > 0;
   const accepted = metric('Módulos aceptados', acceptedKnown ? percent.format(data.acceptedCount / data.total) : 'sin dato',
@@ -233,7 +258,7 @@ function renderSummary() {
   }
   const rate = metric('Ritmo medio', finite(data.rate) ? amount.format(data.rate) : 'sin dato', 'speed',
     data.ratePeriod, false, finite(data.rate) ? 'módulos al día' : null);
-  stats.append(inProgress, accepted, rate);
+  stats.append(accepted, rate);
 
   const columns = element('div', 'summary-columns');
   const commits = element('section', 'card commits-card');
@@ -264,13 +289,23 @@ function renderSummary() {
     batch.append(element('p', 'batch-note', blocked + 'Motivo · ' + shown(data.batch.reason)));
   }
 
+  const queueEmpty = Array.isArray(data.queue) && data.queue.length === 0;
+  side.append(batch);
+  if (queueEmpty) {
+    const queue = section('Cola de decisiones', 'summary-compact');
+    queue.append(element('p', 'summary-compact-count numeric', '0 pendientes'));
+    side.append(queue);
+  }
   const open = element('section', 'card');
   open.append(heading('Decisiones pendientes'), decisionList(data.openDecisions));
-  side.append(batch, open);
+  side.append(open);
   columns.append(commits, side);
-  const queue = element('section', 'card');
-  queue.append(heading('Cola de decisiones'), queueList(data.queue));
-  panel.append(stats, columns, queue);
+  panel.append(stats, columns);
+  if (!queueEmpty) {
+    const queue = element('section', 'card');
+    queue.append(heading('Cola de decisiones'), queueList(data.queue));
+    panel.append(queue);
+  }
 }
 
 function hasPhase(run) {
@@ -414,7 +449,9 @@ function timelineRow(entry, scale, width) {
   return row;
 }
 
+const narrowTimeline = window.matchMedia('(max-width: 600px)');
 let timelineObserver;
+let syncTimelineLayout = () => {};
 
 function renderTimeline() {
   const panel = document.getElementById('tiempo');
@@ -459,6 +496,8 @@ function renderTimeline() {
     scroll.tabIndex = 0;
     scroll.setAttribute('role', 'region');
     scroll.setAttribute('aria-label', 'Gráfico de fechas, desplazamiento horizontal');
+    const hint = element('p', 'timeline-scroll-hint', 'Desliza para ver más fechas.');
+    hint.id = 'timeline-scroll-hint';
     const grid = element('div', 'timeline-grid');
     grid.style.setProperty('--chart-width', width + 'px');
     const ruler = element('div', 'timeline-row');
@@ -481,16 +520,45 @@ function renderTimeline() {
     arrows.append(previous, next);
     tools.append(arrows);
     const adjustArrows = () => {
-      arrows.hidden = scroll.scrollWidth <= scroll.clientWidth + 2;
+      const overflows = scroll.scrollWidth > scroll.clientWidth + 2;
+      arrows.hidden = !overflows;
+      hint.hidden = !overflows || !narrowTimeline.matches;
+      if (hint.hidden) scroll.removeAttribute('aria-describedby');
+      else scroll.setAttribute('aria-describedby', hint.id);
       previous.disabled = scroll.scrollLeft < 2;
       next.disabled = scroll.scrollLeft + scroll.clientWidth >= scroll.scrollWidth - 2;
     };
+    let centerOnOpen = true;
+    const firstDateX = (Math.min(...dates) - scale.start) / dayMs * scale.pixels + scale.pixels / 2;
+    syncTimelineLayout = () => {
+      const viewport = scroll.clientWidth;
+      if (!viewport) return;
+
+      if (narrowTimeline.matches) {
+        const labelWidth = ruler.firstElementChild.getBoundingClientRect().width;
+        const halfPlot = Math.max(0, (viewport - labelWidth) / 2);
+        // Give the first date room to reach the midpoint even at the edge of a scale.
+        const leadingSpace = Math.max(0, halfPlot - firstDateX);
+        const trailingSpace = Math.max(0, halfPlot - (width - firstDateX));
+        grid.style.setProperty('--chart-leading-space', leadingSpace + 'px');
+        grid.style.setProperty('--chart-trailing-space', trailingSpace + 'px');
+        if (centerOnOpen) {
+          scroll.scrollLeft = leadingSpace + firstDateX - halfPlot;
+          centerOnOpen = false;
+        }
+      } else {
+        grid.style.removeProperty('--chart-leading-space');
+        grid.style.removeProperty('--chart-trailing-space');
+        centerOnOpen = true;
+      }
+      adjustArrows();
+    };
     scroll.addEventListener('scroll', adjustArrows, { passive: true });
-    const observer = new ResizeObserver(adjustArrows);
+    const observer = new ResizeObserver(syncTimelineLayout);
     timelineObserver?.disconnect();
     timelineObserver = observer;
     observer.observe(scroll);
-    card.append(scroll);
+    card.append(hint, scroll);
   } else {
     card.append(unknown());
   }
@@ -504,6 +572,7 @@ function renderTimeline() {
     card.append(details);
   }
   panel.replaceChildren(card);
+  syncTimelineLayout();
 }
 
 function detailList(values) {
@@ -586,13 +655,38 @@ function renderDetail(focusTarget) {
     detailSection('Revisión', review), detailSection('Decisiones relacionadas', decisionList(module.decisions)));
   columns.append(first, second);
   panel.replaceChildren(chapter, columns);
+  rememberView();
   if (focusTarget) {
     const target = { heading: name, previous, next, select: options }[focusTarget];
     (target.disabled ? options : target).focus({ preventScroll: true });
   }
 }
 
+function rememberView() {
+  const url = new URL(window.location.href);
+  if (refreshSwitch.checked) {
+    const state = new URLSearchParams({ actualizar: '1', vista: activeTab.getAttribute('aria-controls') });
+    if (selectedModule) state.set('modulo', selectedModule.id);
+    url.hash = refreshFragment + state;
+  } else if (url.hash.startsWith(refreshFragment)) {
+    url.hash = '';
+  }
+  if (url.href !== window.location.href) history.replaceState(history.state, '', url);
+}
+
+function scheduleReload() {
+  window.clearTimeout(reloadTimer);
+  rememberView();
+  if (refreshSwitch.checked) {
+    reloadTimer = window.setTimeout(() => {
+      rememberView();
+      window.location.reload();
+    }, 30_000);
+  }
+}
+
 function selectTab(tab, focus = true) {
+  activeTab = tab;
   for (const item of tabs) {
     const active = item === tab;
     item.setAttribute('aria-selected', String(active));
@@ -601,6 +695,8 @@ function selectTab(tab, focus = true) {
   }
   if (focus) tab.focus({ preventScroll: true });
   if (tab.id === 'tab-fases') syncPhaseScroll();
+  if (tab.id === 'tab-tiempo') syncTimelineLayout();
+  rememberView();
 }
 
 function openDetail(id) {
@@ -630,3 +726,7 @@ renderSummary();
 renderPhases();
 renderTimeline();
 renderDetail();
+selectTab(activeTab, false);
+refreshSwitch.addEventListener('change', scheduleReload);
+refreshSwitch.closest('label').hidden = false;
+scheduleReload();
