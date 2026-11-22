@@ -141,6 +141,40 @@ function direction(name, label, action) {
   return button;
 }
 
+function copyCommit(commit, label) {
+  const controls = element('div', 'commit-copy');
+  const button = element('button', 'commit-copy-button', 'Copiar');
+  button.type = 'button';
+  button.title = commit.hash;
+  button.setAttribute('aria-label', 'Copiar hash de ' + label);
+  const status = element('span', 'commit-copy-status');
+  status.setAttribute('role', 'status');
+  button.addEventListener('click', async () => {
+    status.textContent = '';
+    try {
+      await navigator.clipboard.writeText(commit.hash);
+      status.textContent = 'Copiado';
+    } catch {
+      const field = element('textarea', 'commit-copy-source');
+      field.value = commit.hash;
+      field.readOnly = true;
+      field.tabIndex = -1;
+      document.body.append(field);
+      try {
+        field.select();
+        status.textContent = document.execCommand('copy') ? 'Copiado' : 'No se pudo copiar';
+      } catch {
+        status.textContent = 'No se pudo copiar';
+      } finally {
+        field.remove();
+        button.focus({ preventScroll: true });
+      }
+    }
+  });
+  controls.append(button, status);
+  return controls;
+}
+
 function commitList(commits, moduleDetails = false) {
   if (!Array.isArray(commits) || !commits.length) return unknown();
   const table = element('table', 'data-table');
@@ -156,11 +190,10 @@ function commitList(commits, moduleDetails = false) {
     const row = tbody.insertRow();
     const main = row.insertCell();
     main.className = 'commit-main';
-    const hash = element('code', 'commit-hash', shown(commit.short));
-    if (commit.hash) hash.title = commit.hash;
-    main.append(hash);
-    if (commit.shared) main.append(element('span', 'share', 'Compartido'));
-    main.append(element('p', '', shown(commit.subject)));
+    const label = shown(commit.label ?? commit.subject);
+    const name = element('p', 'commit-label', label);
+    if (commit.hash) name.title = commit.hash;
+    main.append(name);
     const when = row.insertCell();
     when.className = 'commit-date-column';
     const date = element('time', 'commit-date', dateText(commit.date));
@@ -168,6 +201,7 @@ function commitList(commits, moduleDetails = false) {
     const inlineDate = date.cloneNode(true);
     inlineDate.classList.add('commit-date-inline');
     main.append(inlineDate);
+    if (moduleDetails && commit.hash) main.append(copyCommit(commit, label));
     when.append(date);
     const cell = row.insertCell();
     const diff = element('div', 'diff');
@@ -196,7 +230,7 @@ function decisionList(decisions) {
     const copy = element('div');
     copy.append(element('p', '', shown(decision.text)));
     if (decision.state) copy.append(element('span', 'decision-state', decision.state));
-    item.append(element('code', 'commit-hash', shown(decision.id)), copy);
+    item.append(element('code', 'reference-chip', shown(decision.id)), copy);
     list.append(item);
   }
   return list;
@@ -208,7 +242,7 @@ function queueList(queue) {
   for (const entry of queue) {
     const item = element('li');
     const kind = entry.state === 'pendiente' ? 'paused' : entry.state === 'resuelta' ? 'done' : 'na';
-    item.append(element('code', 'commit-hash', shown(entry.id)), ' ', badge(kind, shown(entry.state)));
+    item.append(element('code', 'reference-chip', shown(entry.id)), ' ', badge(kind, shown(entry.state)));
     item.append(element('strong', '', shown(entry.question)));
     item.append(element('p', '', 'Recomendación · ' + shown(entry.recommendation)));
     item.append(element('p', 'muted', 'Bloquea · ' + shown(entry.blocks)));
@@ -263,10 +297,11 @@ function renderSummary() {
   const columns = element('div', 'summary-columns');
   const commits = element('section', 'card commits-card');
   const commitsHeading = heading('Últimos commits');
-  if (data.snapshot && data.snapshot.short) {
-    const cutoff = element('code', 'commit-hash', 'Git · ' + data.snapshot.short);
-    cutoff.title = 'Último commit incluido en esta generación del panel';
-    commitsHeading.append(cutoff);
+  const latest = data.snapshot?.subject ? data.snapshot : data.commits?.[0];
+  if (latest) {
+    const version = element('p', 'version-label', 'Última versión: ' + shown(latest.subject) + ' · ' + dateText(latest.date));
+    if (latest.hash) version.title = latest.hash;
+    commitsHeading.append(version);
   }
   commits.append(commitsHeading, commitList(data.commits));
   const side = element('div', 'summary-side');
@@ -426,11 +461,11 @@ function timelineRow(entry, scale, width) {
   const end = entry.start === null || entry.end === null ? null : x(entry.end + dayMs);
   const bar = end === null ? 9 : end - anchor - 5;
   const shared = entry.module.commits.find(commit => commit.shared);
-  const status = shared ? ' · ' + shown(shared.short) + ' compartido' : '';
+  const status = shared ? ' · ' + shown(shared.label ?? shared.version) : '';
   const range = entry.start === entry.end ? dateShort.format(entry.start) :
     dateText(entry.module.start, dateShort) + ' – ' + dateText(entry.module.end, dateShort);
   const rowText = range + status;
-  plot.title = rowText;
+  plot.title = shared?.hash ? rowText + '\n' + shared.hash : rowText;
   if (end === null) {
     const center = anchor + scale.pixels / 2;
     picture.append(svg('path', { d: 'M' + center + ' 10l6 6-6 6-6-6z', fill: '#4e7555' }));
@@ -456,7 +491,7 @@ let syncTimelineLayout = () => {};
 function renderTimeline() {
   const panel = document.getElementById('tiempo');
   const card = element('section', 'card');
-  const head = heading('Línea de tiempo', 'Fechas documentadas del módulo. El commit compartido se indica por separado.');
+  const head = heading('Línea de tiempo', 'Fechas documentadas del módulo. Los módulos con la misma versión comparten el commit.');
   const controls = element('div', 'zoom-tools');
   controls.setAttribute('role', 'group');
   controls.setAttribute('aria-label', 'Escala de la línea de tiempo');

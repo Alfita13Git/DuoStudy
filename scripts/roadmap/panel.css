@@ -133,15 +133,28 @@ main { padding-block: 32px 58px; }
 .data-table tr:last-child td { border-bottom: 0; }
 .data-table td { font-size: .87rem; overflow-wrap: anywhere; }
 .commit-main { min-width: 0; }
-.commit-main p { margin-top: 2px; }
-.commit-hash { display: inline-block; color: #2e5734; border-radius: 5px; padding: 1px 6px; background: #ecf3e9; font-weight: 750; }
+.commit-label { font-weight: 750; line-height: 1.35; }
+.reference-chip, .version-label { display: inline-block; color: #2e5734; border-radius: 5px; padding: 1px 6px; background: #ecf3e9; font-weight: 750; }
+.version-label { max-width: 100%; font-size: .83rem; overflow-wrap: anywhere; }
+.commit-copy { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin-top: 6px; }
+.commit-copy-button {
+  min-height: 28px;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--green-ink);
+  font-size: .78rem;
+  font-weight: 850;
+}
+.commit-copy-button:hover { background: var(--pale); }
+.commit-copy-status { color: var(--muted); font-size: .78rem; }
+.commit-copy-source { position: fixed; inset: 0 auto auto 0; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; }
 .commit-date-inline { display: none; }
 .commit-date { font-size: .82rem; color: var(--muted); white-space: nowrap; }
 .diff { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2px 7px; font-weight: 850; white-space: nowrap; }
 .add { color: #2d671f; }
 .del { color: #9c272c; }
-.share { display: inline-block; margin: 3px 0; color: #384d76; background: #edf2fc; border-radius: 5px; padding: 1px 5px; font-size: .75rem; font-weight: 850; }
-.commit-main .share { margin-left: 5px; }
 .batch-data { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; }
 .batch-data > div { min-width: 0; padding: 10px; border-radius: 10px; background: #f2f6ef; }
 .batch-data dt { color: var(--muted); font-size: .78rem; font-weight: 850; }

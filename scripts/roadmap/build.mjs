@@ -41,18 +41,11 @@ function loadNunito() {
   ].join('\n');
 }
 
-const { commits, ...data } = readRoadmap(root);
 const [flag, stopReason, stopModule] = process.argv.slice(2);
-if (flag === '--pausa-tanda' && stopReason) {
-  data.batch = {
-    ...data.batch,
-    state: 'parada',
-    reason: stopReason,
-    blockedModule: data.modules.some(({ id }) => id === stopModule) ? stopModule : null,
-  };
-}
+const pause = flag === '--pausa-tanda' && stopReason ? { reason: stopReason, module: stopModule } : null;
+const { commits, ...data } = readRoadmap(root, pause);
 const latest = commits[0];
-const snapshot = latest ? { short: latest.short, date: latest.date } : null;
+const snapshot = latest ? { subject: latest.subject, date: latest.date, hash: latest.hash } : null;
 const json = JSON.stringify({ ...data, commits, snapshot })
   .replaceAll('<', '\\u003c')
   .replaceAll('\u2028', '\\u2028')

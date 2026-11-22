@@ -18,6 +18,7 @@
 - Distinguir comprobaciones ejecutadas de pruebas previstas y las funciones implementadas de las diseñadas. La aceptación delegada exige verificar todos los criterios con evidencia reproducible y resolver las regresiones detectadas. Si falta comprobar algún criterio, registrar la entrega como pendiente y avanzar en las tareas independientes autorizadas.
 - Tras cada bloque útil, actualizar el punto de control con entregas aceptadas, cambios, comprobaciones, preguntas abiertas y próxima acción. Al entregar, actualizar ficha, `context.md` y `roadmap.md` con resultado observable, evidencia, limitaciones, decisiones y siguiente paso. En tandas automáticas, aplicar las actualizaciones de docs/fases/. Tras la aceptación, continuar con el trabajo que el usuario haya autorizado expresamente.
 - Comunicar en español con resúmenes breves y comandos reproducibles.
+- En los informes, cita commits y versiones como «Mxx» o «Mxx: asunto». Usa el hash solo entre paréntesis si hace falta.
 
 ## Límites de arquitectura y producto
 
@@ -132,6 +133,9 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - `docs/roadmap.html` es un fichero generado localmente y no se comitea. Se abre desde disco.
 
 ## Segunda revisión
+
+- Usa `.\scripts\revision.ps1 M08` para comparar M07 con M08. La base predeterminada es la etiqueta del módulo anterior.
+- Para dar ambos extremos, usa `.\scripts\revision.ps1 -Base M03 -Final M04-M08`.
 
 - Solo si el cambio toca datos, contratos de API o reglas de negocio.
 - Prompt de revisión: «Lee AGENTS.md y el contexto adjunto. Revisa el diff entre los commits indicados contra los criterios de aceptación del módulo. Señala hasta tres fallos concretos con archivo, impacto y caso de reproducción. Si no hay ninguno, responde OK. Indica qué no has podido comprobar.»

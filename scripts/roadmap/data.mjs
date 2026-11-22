@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const moduleId = /^M\d{2}$/u;
+const moduleRange = /^M\d{2}\s*[-–—]\s*M\d{2}$/u;
 const hashId = /^(?:[a-f0-9]{7,64})$/iu;
 const states = new Set(['pendiente', 'en curso', 'hecho', 'parado']);
 const testStates = new Set(['ok', 'fallo', 'sin ejecutar']);
@@ -119,11 +120,12 @@ function readRun(root, id) {
   };
 }
 
-function readHistory(root) {
+function readHistory(root, reference) {
   const log = execFileSync('git', [
     'log', '--no-color', '--no-show-signature', '--encoding=UTF-8', '--no-ext-diff',
     '--no-textconv', '--diff-merges=first-parent', '--numstat', '--shortstat',
     '--format=%x1e%H%x1f%h%x1f%aI%x1f%s',
+    ...(reference ? ['-1', reference, '--'] : []),
   ], {
     cwd: root,
     encoding: 'utf8',
@@ -150,10 +152,79 @@ function resolveCommit(history, reference) {
   return candidates.length === 1 ? candidates[0] : null;
 }
 
+function readTags(root) {
+  const output = execFileSync('git', [
+    'for-each-ref', '--format=%(refname:strip=2)%00%(objecttype)%00%(objectname)%00%(*objecttype)%00%(*objectname)', 'refs/tags',
+  ], { cwd: root, encoding: 'utf8' });
+  const tags = new Map();
+  for (const line of output.trimEnd().split(/\r?\n/u)) {
+    if (!line) continue;
+    const [name, kind, hash, peeledKind, peeledHash] = line.split('\x00');
+    tags.set(name, kind === 'commit' ? hash : peeledKind === 'commit' ? peeledHash : null);
+  }
+  return tags;
+}
+
+function resolveTag(root, name) {
+  try {
+    return execFileSync('git', ['rev-parse', '--verify', '--quiet', '--end-of-options', 'refs/tags/' + name + '^{commit}'],
+      { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch (error) {
+    if (error.status === 1 || error.status === 128) return null;
+    throw error;
+  }
+}
+
 function gitModulePrefix(subject) {
   return subject.match(/^(M\d{2}(?:\s*[-–—]\s*M\d{2})?):\s/u)?.[1]
     ?? subject.match(/^[a-z]+\((M\d{2})\)!?:\s/iu)?.[1]
     ?? '';
+}
+
+function nameCommits(history, tags, declaredCommits) {
+  const versions = new Map();
+  for (const [tag, hash] of tags) {
+    if (hash && (moduleId.test(tag) || moduleRange.test(tag))) {
+      if (!versions.has(hash)) versions.set(hash, []);
+      versions.get(hash).push(tag);
+    }
+  }
+
+  for (const commit of history) {
+    const scope = declaredCommits.get(commit.hash);
+    const aliases = versions.get(commit.hash) ?? [];
+    const prefix = gitModulePrefix(commit.subject);
+    const groupedVersion = moduleRange.test(prefix) ? prefix : aliases.find((tag) => moduleRange.test(tag));
+    const moduleSubject = commit.subject.match(/^(M\d{2}):\s*(.+)$/u);
+    commit.shared = scope.size > 1 || Boolean(groupedVersion);
+    commit.version = groupedVersion?.replace(/\s*[-–—]\s*/u, '–')
+      ?? (prefix || aliases.find((tag) => moduleId.test(tag)) || null);
+    commit.label = groupedVersion ? commit.version + ' · commit conjunto'
+      : moduleSubject ? moduleSubject[1] + ' · ' + moduleSubject[2] : commit.subject;
+  }
+}
+
+function displayCommitReferences(value, history) {
+  const replacements = new Map();
+  const hashes = /\b[0-9a-f]{7,64}\b/giu;
+  function replaceHash(hash) {
+    if (!replacements.has(hash)) {
+      const commit = resolveCommit(history, hash);
+      const name = commit?.version ?? (commit ? '«' + commit.subject.replace(hashes, 'commit') + '»' : hash);
+      replacements.set(hash, name);
+    }
+    return replacements.get(hash);
+  }
+
+  function walk(entry) {
+    if (typeof entry === 'string') return entry.replace(hashes, replaceHash);
+    if (Array.isArray(entry)) return entry.map(walk);
+    if (!entry || typeof entry !== 'object') return entry;
+    return Object.fromEntries(Object.entries(entry).map(([key, value]) =>
+      [key, ['hash', 'short', 'commit', 'historyHead'].includes(key) ? value : walk(value)]));
+  }
+
+  return walk(value);
 }
 
 function recordState(value) {
@@ -305,19 +376,20 @@ function readDecisionSources(root, ids, contextSections) {
   return { decisions, openDecisions, queue };
 }
 
-function readContextModules(section, ids) {
+function readContextModules(section, ids, resolveReference) {
   const context = new Map();
   const rows = tableRows(section, ['Módulo', 'Estado', 'Commit']) ?? [];
-  for (const [scope, state, commit] of rows) {
+  for (const [scope, state, reference] of rows) {
     const acceptedState = recordState(state) ?? (/^pendientes\b/iu.test(state) ? 'pendiente' : null);
+    const commit = resolveReference(reference);
     for (const id of scopeIds(scope, ids)) {
-      context.set(id, { state: acceptedState, commit: hashId.test(commit) ? commit : null });
+      context.set(id, { state: acceptedState, commit });
     }
   }
   return context;
 }
 
-export function readRoadmap(root) {
+export function readRoadmap(root, pause = null) {
   const rows = readModuleRows(readText(root, 'roadmap.md'));
   const ids = new Set(rows.map(({ id }) => id));
   if (!rows.length || rows.length !== ids.size) throw new Error('roadmap.md no contiene una tabla de módulos única.');
@@ -326,8 +398,22 @@ export function readRoadmap(root) {
   const contextBody = contextSections.find(({ title }) => title === 'Estado de módulos')?.body ?? null;
   const historicalReview = paragraphs(contextBody ?? '', Infinity)
     .find((paragraph) => /^Segunda revisión de [0-9a-f]/iu.test(paragraph));
-  const context = readContextModules(contextBody, ids);
-  const history = readHistory(root);
+  const branchHistory = readHistory(root);
+  const history = [...branchHistory];
+  const tags = readTags(root);
+  const references = new Map();
+  const context = readContextModules(contextBody, ids, (reference) => {
+    if (!references.has(reference)) {
+      const hash = tags.has(reference) ? resolveTag(root, reference) : reference;
+      let commit = resolveCommit(history, hash);
+      if (!commit && hash && tags.has(reference)) {
+        commit = readHistory(root, hash)[0] ?? null;
+        if (commit) history.push(commit);
+      }
+      references.set(reference, commit);
+    }
+    return references.get(reference);
+  });
   const { decisions, openDecisions, queue } = readDecisionSources(root, ids, contextSections);
   const declaredCommits = new Map();
   for (const commit of history) declaredCommits.set(commit.hash, scopeIds(gitModulePrefix(commit.subject), ids));
@@ -345,8 +431,8 @@ export function readRoadmap(root) {
     if (state === 'hecho' || (acceptedPhase && committedRun)) accepted = true;
     else if (state !== null && !acceptedPhase) accepted = false;
 
-    const anchored = committedRun ?? resolveCommit(history, historical?.commit);
-    if (anchored) declaredCommits.get(anchored.hash).add(id);
+    if (committedRun) declaredCommits.get(committedRun.hash).add(id);
+    if (historical?.commit) declaredCommits.get(historical.commit.hash).add(id);
 
     const moduleDecisions = decisions.filter(({ scope }) => scope.has(id))
       .map(({ id: decisionId, text, state: decisionState }) => ({ id: decisionId, text, state: decisionState }));
@@ -364,7 +450,7 @@ export function readRoadmap(root) {
     };
   });
 
-  for (const commit of history) commit.shared = declaredCommits.get(commit.hash).size > 1;
+  nameCommits(history, tags, declaredCommits);
   for (const module of modules) {
     module.commits = history.filter(({ hash }) => declaredCommits.get(hash).has(module.id))
       .map((commit) => commit.shared ? { ...commit, additions: null, deletions: null } : commit);
@@ -389,15 +475,22 @@ export function readRoadmap(root) {
   const hasRate = acceptedCount > 0 && dates.length === acceptedCount;
   const days = hasRate ? (Date.parse(last) - Date.parse(first)) / dayMs + 1 : null;
 
-  return {
+  const batch = readBatch(readText(root, 'docs/tanda.md'), modules);
+  if (pause?.reason) {
+    Object.assign(batch, {
+      state: 'parada',
+      reason: pause.reason,
+      blockedModule: ids.has(pause.module) ? pause.module : null,
+    });
+  }
+  return displayCommitReferences({
     modules, inProgress, acceptedCount, total: modules.length,
     rate: hasRate ? acceptedCount / days : null,
     ratePeriod: hasRate ? first + ' – ' + last + ' · ' + days + ' días naturales' : null,
     rateStart: hasRate ? first : null,
     rateEnd: hasRate ? last : null,
-    historyHead: history[0]?.short ?? null,
-    commits: history.slice(0, 8),
-    batch: readBatch(readText(root, 'docs/tanda.md'), modules),
+    historyHead: branchHistory[0]?.short ?? null,
+    commits: branchHistory.slice(0, 8), batch,
     openDecisions, queue,
-  };
+  }, history);
 }

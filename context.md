@@ -10,14 +10,14 @@ ejercicio, es el siguiente del [roadmap](roadmap.md). Su autorización está en
 
 | Módulo | Estado | Commit |
 |---|---|---|
-| M01 | Cerrado | `5c0f161` |
-| M02 | Cerrado con refinamiento visual | `7cd0e28` |
-| M03 | Cerrado, aceptación delegada | `1a7cd37` |
-| M04 | Cerrado, aceptación delegada | `0b0bdc5` |
-| M05 | Cerrado, aceptación delegada | `0b0bdc5` |
-| M06 | Cerrado, aceptación delegada | `0b0bdc5` |
-| M07 | Cerrado, aceptación delegada | `0b0bdc5` |
-| M08 | Cerrado, aceptación delegada | `0b0bdc5` |
+| M01 | Cerrado | `M01` |
+| M02 | Cerrado con refinamiento visual | `M02` |
+| M03 | Cerrado, aceptación delegada | `M03` |
+| M04 | Cerrado, aceptación delegada | `M04-M08` |
+| M05 | Cerrado, aceptación delegada | `M04-M08` |
+| M06 | Cerrado, aceptación delegada | `M04-M08` |
+| M07 | Cerrado, aceptación delegada | `M04-M08` |
+| M08 | Cerrado, aceptación delegada | `M04-M08` |
 | M09–M45 | Pendientes de autorización | — |
 
 Las fichas de `docs/modules/` conservan la evidencia de aceptación. El estado

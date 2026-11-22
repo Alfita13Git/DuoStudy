@@ -288,6 +288,26 @@ function New-ModuleCommit($Subject, [string[]]$Allowed, [switch]$IncludeRun) {
     return $commit
 }
 
+function Ensure-ModuleTag {
+    $prefix = '{0}: ' -f $id
+    $subject = Invoke-Git show -s '--format=%s' $run.commit
+    if (!$subject.StartsWith($prefix, [StringComparison]::Ordinal)) {
+        throw "El commit de aceptación de $id debe tener el prefijo $prefix"
+    }
+
+    $reference = "refs/tags/$id"
+    & git -C $repo show-ref --verify --quiet $reference
+    if ($LASTEXITCODE -eq 1) {
+        Invoke-Git tag --no-sign $id $run.commit | Out-Host
+    } elseif ($LASTEXITCODE -ne 0) {
+        throw "No se pudo comprobar la etiqueta $id."
+    }
+    $target = Invoke-Git rev-parse --verify --end-of-options ($reference + '^{commit}')
+    if ($target -ne $run.commit) {
+        throw "La etiqueta $id ya apunta a otro commit. Se ha conservado."
+    }
+}
+
 function Get-ReviewResult($Body) {
     $lines = @($Body.Trim() -split '\r?\n')
     $findings = @($lines | Select-Object -Skip 1 | Where-Object { $_ -match '^\s*\d+[.)]\s+' })
@@ -468,6 +488,7 @@ function Invoke-Module {
                         $journal.base = $base
                         Save-Run 'en curso' 'Commit de aceptación verificado.' -Remember
                     }
+                    Ensure-ModuleTag
                 }
                 4 {
                     if ($run.revision -ne 'no aplica') { $run.revision = Invoke-Review }
@@ -618,6 +639,7 @@ try {
                 if (!($phase -eq 4 -and $run.fase -ge 4 -and $run.revision -eq 'no aplica')) {
                     Show-Plan $phase
                 }
+                if ($phase -eq 3) { Write-Host "git tag --no-sign $id <commit de aceptación, si falta la etiqueta>" }
                 Update-Roadmap "$id fase $phase"
             }
             continue
