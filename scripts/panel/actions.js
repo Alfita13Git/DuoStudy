@@ -9,6 +9,7 @@
 
   const get = name => root.querySelector('#local-' + name);
   const target = get('module');
+  const stopAt = get('stop-at');
   const settingsForm = get('settings');
   const decisionForm = get('decision');
   const reviewForm = get('review');
@@ -18,6 +19,13 @@
   let requestId = 0;
   let settingsEdited = false;
   let failureId = '';
+  const phaseGuides = [
+    'la ficha y el alcance',
+    'los cambios y el resultado de las comprobaciones',
+    'el commit de aceptación y si requiere revisión',
+    'el resultado de la revisión',
+    'el cierre del módulo'
+  ];
   const choiceSignatures = new WeakMap();
   const reviewDrafts = new Map();
   const decisionDrafts = new Map();
@@ -96,6 +104,11 @@
     setText(node, label);
   }
 
+  function requestedPhase(run) {
+    if (run?.estado !== 'parado') return 0;
+    return Number(run.motivo?.match(/^Límite de fases \(([1-5])\) alcanzado\./)?.[1]) || 0;
+  }
+
   function renderRun() {
     const job = state.job;
     const jobLine = job?.message?.trim().split(/\r?\n/).at(-1);
@@ -103,6 +116,7 @@
     const nextRun = pending ? state.runs[pending.id] : null;
     const id = target.value || pending?.id;
     const run = id ? state.runs[id] : null;
+    const phase = requestedPhase(run);
     const line = get('module-status');
     line.hidden = !id;
     setText(line, id ? [id, run?.estado || 'pendiente', run?.fase ? 'fase ' + run.fase : '', run?.motivo].filter(Boolean).join(' · ') : '');
@@ -112,6 +126,10 @@
       jobPill(job.stopping ? 'Deteniendo' : 'En ejecución', job.stopping ? 'paused' : 'active');
       next = job.stopping ? 'La tanda se detendrá en el siguiente punto seguro.'
         : (jobLine || 'La tanda está en ejecución.');
+    } else if (phase) {
+      jobPill('Parada a petición', 'paused');
+      next = id + ' parado tras la fase ' + phase + ' (a petición): revisa ' +
+        phaseGuides[phase - 1] + ' y pulsa Reanudar.';
     } else if (!pending) {
       jobPill('Completada', 'done');
       next = 'Todos los módulos autorizados están hechos. Puedes ajustar la siguiente tanda.';
@@ -132,6 +150,12 @@
       next = 'Puedes lanzar o reanudar la tanda desde ' + pending.id + '.';
     }
     setText(get('next'), next);
+    const showPaths = !job?.active && phase === 1;
+    get('phase-paths').hidden = !showPaths;
+    if (showPaths) {
+      setText(get('phase-ficha'), 'docs/modules/' + id + '.md');
+      setText(get('phase-scope'), 'scripts/auto/logs/' + id + '-alcance.txt');
+    }
   }
 
   function renderControls() {
@@ -144,7 +168,9 @@
     const useAnswer = decisionForm.elements.choice.value === 'respuesta';
     const noteCanBeSaved = !locked && failureId && pendingAcceptance(state.runs[failureId]);
 
-    target.disabled = !state || running;
+    target.disabled = locked;
+    if (!target.value) stopAt.value = '';
+    stopAt.disabled = locked || !target.value;
     get('start').disabled = locked;
     get('stop').disabled = !running || state.job.stopping || busy;
     get('accept').disabled = locked || !id;
@@ -197,7 +223,8 @@
   function render() {
     const moduleOptions = modules => modules.map(({id, title}) => [id, id + ' · ' + title]);
     options(settingsForm.elements.limit, moduleOptions(state.modules), null);
-    options(target, moduleOptions(limitedModules()), 'Tanda completa');
+    const stoppedModule = requestedPhase(state.runs[state.job?.id]) ? state.job.id : '';
+    options(target, moduleOptions(limitedModules()), 'Tanda completa', stoppedModule);
     if (!settingsEdited) {
       for (const [key, value] of Object.entries(state.settings)) {
         if (settingsForm.elements.namedItem(key)) settingsForm.elements.namedItem(key).value = value ?? '';
@@ -253,11 +280,38 @@
     get('fail').setAttribute('aria-expanded', 'false');
   }
 
+  async function copyPath(pathNode) {
+    try {
+      await navigator.clipboard.writeText(pathNode.textContent);
+    } catch {
+      const selection = window.getSelection();
+      const range = document.createRange();
+      range.selectNodeContents(pathNode);
+      selection.removeAllRanges();
+      selection.addRange(range);
+      try {
+        if (!document.execCommand('copy')) throw new Error();
+        selection.removeAllRanges();
+      } catch {
+        showFeedback('La ruta queda seleccionada para que puedas copiarla.', true);
+        return;
+      }
+    }
+    showFeedback('Ruta copiada.');
+  }
+
+  get('copy-ficha').addEventListener('click', () => copyPath(get('phase-ficha')));
+  get('copy-scope').addEventListener('click', () => copyPath(get('phase-scope')));
   target.addEventListener('change', () => {
+    stopAt.value = '';
     renderRun();
     renderControls();
   });
-  get('start').addEventListener('click', () => act('start', target.value ? {id: target.value} : {}));
+  get('start').addEventListener('click', () => {
+    const payload = target.value ? {id: target.value} : {};
+    if (payload.id && stopAt.value) payload.hastaFase = Number(stopAt.value);
+    act('start', payload, () => { stopAt.value = ''; });
+  });
   get('stop').addEventListener('click', () => act('stop', {}));
   get('accept').addEventListener('click', () => act('accept', {id: acceptanceModule()}));
   get('fail').addEventListener('click', () => {

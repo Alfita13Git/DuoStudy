@@ -26,7 +26,21 @@ h1 + #duostudy-actions { margin-top: 18px; }
 #duostudy-actions .local-note { color: var(--muted); font-size: .91rem; overflow-wrap: anywhere; }
 #duostudy-actions .local-run, #duostudy-actions .local-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 #duostudy-actions .local-run { align-items: end; gap: 10px 15px; }
-#duostudy-actions .local-target { flex: 0 1 310px; min-width: 190px; }
+#duostudy-actions .local-target { flex: 0 1 390px; max-width: 100%; }
+#duostudy-actions .local-launch { display: flex; gap: 8px; align-items: end; }
+#duostudy-actions .local-run > .local-buttons { align-items: end; }
+#duostudy-actions .local-phase-paths {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+#duostudy-actions .local-phase-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  overflow-wrap: anywhere;
+}
 #duostudy-actions .local-options {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -120,4 +134,9 @@ h1 + #duostudy-actions { margin-top: 18px; }
   #duostudy-actions .local-target { flex-basis: 100%; }
   #duostudy-actions .local-buttons { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   #duostudy-actions .local-buttons .local-button { width: 100%; }
+  #duostudy-actions .local-launch {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }

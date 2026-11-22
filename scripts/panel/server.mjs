@@ -167,9 +167,19 @@ async function doAction(action, data) {
   if (action === 'settings') return refresh(saveSettings(root, data, modules));
   const settings = readSettings(root);
   if (action === 'start') {
-    exactFields(data, [], ['id']);
-    if (Object.hasOwn(data, 'id')) moduleInBatch(data.id, modules, settings);
-    return startJob(data.id ? ['-Modulo', data.id] : [], data.id);
+    exactFields(data, [], ['id', 'hastaFase']);
+    const args = [];
+    if (Object.hasOwn(data, 'id')) {
+      moduleInBatch(data.id, modules, settings);
+      args.push('-Modulo', data.id);
+    }
+    if (Object.hasOwn(data, 'hastaFase')) {
+      if (!data.id || !Number.isInteger(data.hastaFase) || data.hastaFase < 1 || data.hastaFase > 5) {
+        throw new PanelError('Selecciona un módulo y una fase entera entre 1 y 5 para «Parar tras».');
+      }
+      args.push('-HastaFase', String(data.hastaFase));
+    }
+    return startJob(args, data.id);
   }
   exactFields(data, action === 'fail' ? ['id', 'note'] : action === 'review-result' ? ['id', 'result'] : ['id']);
   moduleInBatch(data.id, modules, settings);

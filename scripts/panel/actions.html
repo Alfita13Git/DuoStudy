@@ -4,6 +4,16 @@
       <div>
         <h2 id="local-now-heading">Qué hago ahora</h2>
         <p id="local-next" class="local-note">Leyendo la tanda…</p>
+        <div id="local-phase-paths" class="local-phase-paths" hidden>
+          <div class="local-phase-path">
+            <code id="local-phase-ficha"></code>
+            <button type="button" id="local-copy-ficha" class="local-button" aria-label="Copiar ruta de la ficha">Copiar ficha</button>
+          </div>
+          <div class="local-phase-path">
+            <code id="local-phase-scope"></code>
+            <button type="button" id="local-copy-scope" class="local-button" aria-label="Copiar ruta del alcance">Copiar alcance</button>
+          </div>
+        </div>
       </div>
       <span id="local-job" class="badge badge--pending">Consultando</span>
     </div>
@@ -12,7 +22,19 @@
         <select id="local-module"><option value="">Tanda completa</option></select>
       </label>
       <div class="local-buttons">
-        <button type="button" id="local-start" class="local-button local-primary" disabled>Lanzar / Reanudar</button>
+        <div class="local-launch">
+          <label class="local-field">Parar tras
+            <select id="local-stop-at" disabled>
+              <option value="">Sin parada</option>
+              <option value="1">Fase 1</option>
+              <option value="2">Fase 2</option>
+              <option value="3">Fase 3</option>
+              <option value="4">Fase 4</option>
+              <option value="5">Fase 5</option>
+            </select>
+          </label>
+          <button type="button" id="local-start" class="local-button local-primary" disabled>Lanzar / Reanudar</button>
+        </div>
         <button type="button" id="local-stop" class="local-button local-danger" disabled>Parar</button>
         <button type="button" id="local-accept" class="local-button" disabled>Aceptar</button>
         <button type="button" id="local-fail" class="local-button" aria-controls="local-failure" aria-expanded="false" disabled>Hay un fallo</button>
@@ -36,7 +58,7 @@
       <summary><h3>Ajustes de tanda</h3></summary>
       <form id="local-settings" class="local-form">
         <div class="local-settings-grid">
-          <label class="local-field">Límite <select name="limit" required></select></label>
+          <label class="local-field local-wide">Límite <select name="limit" required></select></label>
           <label class="local-field">Revisor
             <select name="reviewer">
               <option value="codex">Codex</option>
@@ -56,7 +78,7 @@
             <select name="reviewChat"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select>
           </label>
           <label class="local-field local-wide">Rutas con revisión
-            <input name="reviewPaths" type="text" maxlength="4096" spellcheck="false" required>
+            <textarea name="reviewPaths" rows="2" maxlength="4096" spellcheck="false" required></textarea>
           </label>
         </div>
         <button type="submit" class="local-button local-primary" disabled>Guardar ajustes</button>
