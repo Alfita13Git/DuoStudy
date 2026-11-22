@@ -5,3 +5,4 @@
 3. Corrige únicamente fallos propios. Hay como máximo dos intentos en total, incluido el reintento que lanza el ejecutor. Sigue el número de intento indicado en el encargo.
 4. Si falla una prueba o el build, identifica el comando y el síntoma. Si descubres una decisión bloqueante, anótala en la cola y para.
 5. Entrega los cambios y la evidencia para aceptación. Reserva el commit para la fase 3.
+6. Con `Aceptación UI: manual` y un diff que toca `frontend/`, el ejecutor pausa y muestra los criterios que el usuario debe probar en navegador.

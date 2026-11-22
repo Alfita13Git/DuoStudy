@@ -92,7 +92,12 @@ function badge(kind, label) {
   return marker;
 }
 
-function moduleBadge(state) {
+function moduleBadge(state, run) {
+  if (run?.aceptacion_pendiente) {
+    const marker = badge('paused', 'Pendiente de aceptación');
+    marker.classList.add('badge--wrap');
+    return marker;
+  }
   return badge(...(states[state] || ['na', 'sin dato']));
 }
 
@@ -308,7 +313,10 @@ function renderSummary() {
   const batch = element('section', 'card');
   const batchHead = heading('Tanda');
   const batchState = data.batch.state;
-  const batchStatus = batchState === 'completada' ? badge('done', 'Completada') :
+  const blockedRun = byId.get(data.batch.blockedModule)?.run;
+  const waitingForBrowser = blockedRun?.aceptacion_pendiente && data.batch.reason === blockedRun.motivo;
+  const batchStatus = waitingForBrowser ? moduleBadge('parado', blockedRun) :
+    batchState === 'completada' ? badge('done', 'Completada') :
     batchState === 'parada' ? badge('paused', 'Parada') : moduleBadge(batchState);
   batchHead.append(batchStatus);
   batch.append(batchHead);
@@ -321,7 +329,11 @@ function renderSummary() {
   batch.append(batchData);
   if (batchState === 'parada' || batchState === 'parado' || data.batch.reason) {
     const blocked = data.batch.blockedModule ? data.batch.blockedModule + ' · ' : '';
-    batch.append(element('p', 'batch-note', blocked + 'Motivo · ' + shown(data.batch.reason)));
+    const reason = waitingForBrowser ? 'Aceptación en navegador' : 'Motivo · ' + shown(data.batch.reason);
+    batch.append(element('p', 'batch-note', blocked + reason));
+  }
+  if (data.batch.forcedReviews?.length) {
+    batch.append(element('p', 'batch-note', 'Revisión forzada · ' + data.batch.forcedReviews.join(', ')));
   }
 
   const queueEmpty = Array.isArray(data.queue) && data.queue.length === 0;
@@ -350,6 +362,7 @@ function hasPhase(run) {
 function phaseState(run, index) {
   if (!hasPhase(run)) return ['na', 'sin dato'];
   const phase = index + 1;
+  if (phase === 3 && run.aceptacion_pendiente) return ['paused', 'pendiente de aceptación'];
   if (phase === 4 && run.fase >= 4) {
     if (run.revision === 'no aplica') return ['na', 'no aplica'];
     if (run.revision === 'OK') return ['done', 'OK'];
@@ -399,7 +412,7 @@ function renderPhases() {
       track.append(container);
     }
     const card = element('article', 'phase-card phase-card--' + (states[module.state] || ['na'])[0]);
-    card.append(moduleButton(module), element('p', 'phase-name', shown(module.title)), moduleBadge(module.state));
+    card.append(moduleButton(module), element('p', 'phase-name', shown(module.title)), moduleBadge(module.state, module.run));
     const list = element('ol', 'phase-steps');
     list.setAttribute('aria-label', 'Cinco pasos de ' + module.id);
     phaseNames.forEach((name, index) => {
@@ -411,6 +424,7 @@ function renderPhases() {
     });
     card.append(list);
     if (!hasPhase(module.run)) card.append(element('p', 'phase-steps-note', 'Fases · sin dato'));
+    if (module.run?.revision_forzada) card.append(element('p', 'phase-steps-note', 'Revisión forzada'));
     groupCards.append(card);
   }
   scroll.append(track);
@@ -665,7 +679,7 @@ function renderDetail(focusTarget) {
   name.tabIndex = -1;
   title.append(element('div', 'module-id', module.id), name, element('p', '', shown(module.criterion)));
   const meta = element('div', 'module-overview');
-  meta.append(moduleBadge(module.state), element('span', '', shown(module.group)));
+  meta.append(moduleBadge(module.state, module.run), element('span', '', shown(module.group)));
   if (module.run) {
     meta.append(element('span', '', 'Fase ' + shown(module.run.fase) + ' de 5'),
       element('span', '', 'Pruebas · ' + shown(module.run.pruebas)));
@@ -686,6 +700,7 @@ function renderDetail(focusTarget) {
   } else {
     review.append(unknown());
   }
+  if (module.run?.revision_forzada) review.append(element('p', 'detail-key', 'Revisión forzada'));
   second.append(detailSection('Commits', commitList(module.commits, true)),
     detailSection('Revisión', review), detailSection('Decisiones relacionadas', decisionList(module.decisions)));
   columns.append(first, second);

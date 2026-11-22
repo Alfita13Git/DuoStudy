@@ -3,7 +3,8 @@
 param(
     [ValidatePattern('^M[0-9]{2}$')][string]$Modulo,
     [ValidateRange(1, 5)][int]$HastaFase = 5,
-    [switch]$Simulacro
+    [switch]$Simulacro,
+    [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,8 +13,7 @@ $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
 $logs = Join-Path $PSScriptRoot 'logs'
 $nl = [Environment]::NewLine
 $utf8 = [Text.UTF8Encoding]::new($false)
-$model = $env:DUOSTUDY_CODEX_MODEL
-if (!$model) { $model = 'gpt-6.1-terra' }
+$uiWaitReason = 'pendiente de aceptación en navegador'
 $decisionFiles = @('docs/cola-decisiones.md', 'docs/decisions.md')
 $claudeArgs = @('-p', '--permission-mode', 'plan', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--setting-sources', '', '--no-session-persistence', '--no-chrome')
@@ -39,17 +39,50 @@ function Get-Changed {
     }
 }
 
-function Get-Snapshot([string[]]$Except = @()) {
+function Get-Snapshot([string[]]$Except = @(), [switch]$FrontendOnly) {
     # La ficha de ejecución cambia al registrar cada transición.
     $excluded = @($runRelative) + $Except
     foreach ($change in Get-Changed) {
-        if ($change.Path -in $excluded) { continue }
+        if ($change.Path -in $excluded -or ($FrontendOnly -and $change.Path -notlike 'frontend/*')) { continue }
         $path = Join-Path $repo $change.Path
         $hash = if (Test-Path -LiteralPath $path -PathType Leaf) { (Get-FileHash -LiteralPath $path).Hash } else { '-' }
         "$($change.Status) $($change.Path) $hash"
     }
     $pathspec = @($excluded | ForEach-Object { ":(exclude,literal)$_" })
-    Invoke-Git diff --cached --raw --no-renames -- . @pathspec
+    $directory = if ($FrontendOnly) { 'frontend/' } else { '.' }
+    Invoke-Git diff --cached --raw --no-renames -- $directory @pathspec
+}
+
+function Show-UIAcceptance {
+    Write-Host "$id — $uiWaitReason."
+    Write-Host "Prueba en el navegador los criterios de $ficha."
+    $level = 0
+    $hasSteps = $false
+    foreach ($line in (Get-Content -LiteralPath $ficha -ErrorAction SilentlyContinue)) {
+        if ($line -match '^(#{1,6})\s+(.+?)\s*$') {
+            $headingLevel = $Matches[1].Length
+            $heading = $Matches[2]
+            if ($level -and $headingLevel -le $level) { break }
+            if (!$level -and $heading -match '^Criterios\b') {
+                $level = $headingLevel
+                continue
+            }
+        }
+        if ($level -and $line.Trim()) {
+            $hasSteps = $true
+            Write-Host $line
+        }
+    }
+    if (!$hasSteps) { Write-Host 'Busca los pasos en la ficha. El ejecutor no encontró una sección de criterios con contenido.' }
+    Write-Host ('.\scripts\auto\tanda.ps1 -Aceptar ' + $id)
+}
+
+function Stop-ForUIAcceptance {
+    $journal.ui = 'pendiente'
+    $journal.uiSnapshot = @(Get-Snapshot -FrontendOnly)
+    $run.fase = 3
+    Save-Run 'parado' $uiWaitReason -Remember
+    Show-UIAcceptance
 }
 
 function Assert-Scope([string[]]$Allowed, [switch]$AllowRun) {
@@ -179,6 +212,9 @@ function Get-PhaseLimitReason {
 
 function Assert-Process($Result, $Label, $Trace) {
     if ($Result.Code -eq 0) { return }
+    if ($Label -like 'Codex *' -and $Result.Text -match 'model_not_found|model.{0,100}(not supported|not available|does not exist)') {
+        throw ('{0}: el modelo configurado «{1}» no está disponible. Corrige «Modelo» en docs/tanda.md y consulta {2}.' -f $Label, $model, $Trace)
+    }
     $cause = switch -Regex ($Result.Text) {
         'model_not_found|model.{0,100}(not supported|not available|does not exist)' { 'modelo no disponible para esta cuenta'; break }
         'Windows sandbox.*(?:failed|error)|(?:sandbox|elevated).{0,40}helper|CreateProcessAsUserW|sandbox setup failed' { 'fallo de arranque del sandbox de Windows'; break }
@@ -189,7 +225,7 @@ function Assert-Process($Result, $Label, $Trace) {
     throw ('{0}: {1} (salida {2}). Consulta {3}.' -f $Label, $cause, $Result.Code, $Trace)
 }
 
-function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '') {
+function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '', [switch]$KeepFrontend) {
     $name = "$id-f$Phase$Suffix"
     $outputFile = Join-Path $logs "$name.md"
     $trace = Join-Path $logs "$name.log"
@@ -197,6 +233,7 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '')
     $head = Invoke-Git rev-parse HEAD
     $before = (Get-FileHash -LiteralPath $runPath).Hash
     $index = (Invoke-Git diff --cached --raw --no-renames) -join $nl
+    $frontendBefore = if ($KeepFrontend) { (Get-Snapshot -FrontendOnly) -join $nl }
     $arguments = Get-CodexArgs $Phase $outputFile $Prompt
     $result = Invoke-Logged 'codex' $arguments $trace
     if ((Invoke-Git rev-parse HEAD) -ne $head) { throw 'Cambió HEAD fuera del commit controlado por el ejecutor.' }
@@ -207,6 +244,9 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '')
         throw 'El índice de Git cambió durante la fase.'
     }
     Assert-Scope $Allowed -AllowRun
+    if ($KeepFrontend -and $frontendBefore -cne ((Get-Snapshot -FrontendOnly) -join $nl)) {
+        throw 'El frontend cambió durante la fase 3. Restaura el diff de interfaz anterior a esta fase.'
+    }
     if ($result.Code -ne 0 -and $Phase -ne 4) {
         Save-Run 'en curso' 'Ejecución interrumpida dentro del alcance.' -Remember
     }
@@ -396,7 +436,7 @@ function Read-Scope($Path) {
     foreach ($entry in Get-Content -LiteralPath $Path) {
         $path = $entry.Trim().Replace('\', '/')
         if ($path -eq $ficha -or !$path) { continue }
-        if ($path -ne 'README.md' -and ($path -notmatch '^(backend|frontend|docs|scripts)/[^:*?"<>|]+$' -or
+        if ($path -ne 'README.md' -and ($path -notmatch '^(backend|frontend|docs|scripts|shared|contracts)/[^:*?"<>|]+$' -or
             $path -match '(?:^|/)\.|/$|^(?:docs/(?:fases|reviews|runs|modules)/|docs/(?:tanda|roadmap)\.(?:md|html)$|scripts/(?:auto/|revision\.ps1$))') -or
             (Test-Path -LiteralPath $path -PathType Container)) {
             throw "Ruta de alcance inválida: $path."
@@ -429,6 +469,23 @@ function Invoke-Module {
         $phaseAllowed = @($ficha) + $decisionFiles
         $scopeFile = Join-Path $logs "$id-alcance.txt"
         $closureFiles = @('context.md', $reviewRelative) + $decisionFiles
+        if ($run.fase -eq 3 -and !$run.commit) {
+            if ($journal.ui -eq 'pendiente') {
+                if (!$Aceptar) {
+                    if ($run.motivo -cne $uiWaitReason) { Save-Run 'parado' $uiWaitReason }
+                    Show-UIAcceptance
+                    return
+                }
+                if (($journal.uiSnapshot -join $nl) -cne ((Get-Snapshot -FrontendOnly) -join $nl)) {
+                    throw 'El frontend cambió desde que se solicitó la aceptación en navegador.'
+                }
+                $journal.ui = 'aceptada'
+                Save-Run 'pendiente' 'Aceptación en navegador registrada.' -Remember
+            } elseif ($uiMode -eq 'manual' -and $journal.ui -ne 'aceptada' -and (Get-Snapshot -FrontendOnly)) {
+                Stop-ForUIAcceptance
+                return
+            }
+        }
         for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
             if ((Get-Content -Raw -LiteralPath 'docs/tanda.md') -cne $tanda) { throw 'La autorización de tanda cambió durante la ejecución.' }
             Assert-Decisions
@@ -468,26 +525,47 @@ function Invoke-Module {
                     }
                 }
                 3 {
+                    $keepFrontend = $uiMode -eq 'manual' -or $journal.ui -eq 'aceptada'
                     if (!$journal.subject) {
                         $prompt = Get-PhasePrompt 3 "Escribe aceptación y marca de revisión en $ficha. El ejecutor probará y creará el commit."
-                        $response = Invoke-Codex 3 $prompt $moduleFiles
+                        $response = Invoke-Codex 3 $prompt $moduleFiles -KeepFrontend:$keepFrontend
                         Save-Run 'en curso' 'Ficha de aceptación comprobada en Git.' -Remember
                         Assert-Decisions
                         $subject = ($response -split '\r?\n')[0]
                         if ($subject -cnotmatch ('^' + $id + ': \S.*$')) { throw "Fase 3 requiere un asunto que comience por $id seguido de dos puntos." }
-                        $marks = @(Select-String -LiteralPath $ficha -Pattern '^Revisión externa: (sí|no)\s*$')
-                        if ($marks.Count -ne 1) { throw "Falta una única marca Revisión externa en $ficha." }
-                        $run.revision = if ($marks[0].Matches[0].Groups[1].Value -eq 'sí') { 'pendiente' } else { 'no aplica' }
                         $journal.subject = $subject
-                        Save-Run 'en curso' 'Aceptación registrada en la ficha.' -Remember
                     }
+                    $marks = @(Select-String -LiteralPath $ficha -Pattern '^Revisión externa: (sí|no)\s*$')
+                    if ($marks.Count -ne 1) {
+                        $journal.subject = $null
+                        throw "Falta una única marca Revisión externa en $ficha."
+                    }
+                    $requestedReview = $marks[0].Matches[0].Groups[1].Value -eq 'sí'
+                    $run.revision = if ($requestedReview) { 'pendiente' } else { 'no aplica' }
+                    Save-Run 'en curso' 'Aceptación registrada en la ficha.' -Remember
                     Assert-Tests 3
                     if (!$run.commit) {
+                        if ($keepFrontend -and ($journal.uiSnapshot -join $nl) -cne ((Get-Snapshot -FrontendOnly) -join $nl)) {
+                            throw 'El frontend difiere del diff de interfaz autorizado para el commit.'
+                        }
                         $base = Invoke-Git rev-parse HEAD
                         $run.commit = New-ModuleCommit $journal.subject $moduleFiles -IncludeRun
                         $journal.base = $base
-                        Save-Run 'en curso' 'Commit de aceptación verificado.' -Remember
                     }
+                    $matchingPaths = @(foreach ($path in (Get-CommitPaths $run.commit)) {
+                        foreach ($pattern in $reviewPatterns) {
+                            if ($pattern.IsMatch($path)) {
+                                $path
+                                break
+                            }
+                        }
+                    })
+                    $run.revision_forzada = !$requestedReview -and $matchingPaths.Count -gt 0
+                    if ($run.revision_forzada) {
+                        $run.revision = 'pendiente'
+                        Write-Host ("$id — revisión forzada por rutas: " + ($matchingPaths -join ', '))
+                    }
+                    Save-Run 'en curso' 'Commit de aceptación verificado.' -Remember
                     Ensure-ModuleTag
                 }
                 4 {
@@ -545,6 +623,11 @@ function Invoke-Module {
                     Write-Host $journal.closing
                 }
             }
+            if ($phase -eq 2 -and $uiMode -eq 'manual' -and (Get-Snapshot -FrontendOnly)) {
+                Stop-ForUIAcceptance
+                Update-Roadmap "$id fase $phase"
+                return
+            }
             if ($phase -lt 5) {
                 $run.fase = $phase + 1
                 if ($phase -eq $HastaFase) {
@@ -581,11 +664,38 @@ $roadmapStopReason = $null
 $roadmapStopModule = $null
 try {
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
-    $settings = [regex]::Match($tanda, '\ALímite: (M\d{2})\r?\nRevisor: (codex|claude|manual)\r?\nReintentos: (1)\s*\z')
-    if (!$settings.Success) { throw 'Formato inválido en docs/tanda.md. Se requieren Límite, Revisor y Reintentos: 1.' }
-    $limit = $settings.Groups[1].Value
-    $reviewer = $settings.Groups[2].Value
-    $retries = [int]$settings.Groups[3].Value
+    $fields = @{}
+    $known = @('Límite', 'Revisor', 'Reintentos', 'Modelo', 'Aceptación UI', 'Rutas con revisión')
+    foreach ($line in ($tanda -split '\r?\n')) {
+        if (!$line.Trim()) { continue }
+        if ($line -notmatch '^([^:]+):\s*(.*?)\s*$') { throw "Línea inválida en docs/tanda.md: $line" }
+        $key = $Matches[1].Trim()
+        if ($key -notin $known -or $fields.ContainsKey($key)) { throw "Campo desconocido o repetido en docs/tanda.md: $key" }
+        $fields[$key] = $Matches[2]
+    }
+    $limit = $fields['Límite']
+    $reviewer = $fields['Revisor']
+    $model = $fields['Modelo']
+    $uiMode = $fields['Aceptación UI'] ?? 'manual'
+    if ($limit -cnotmatch '^M[0-9]{2}$' -or $reviewer -cnotin @('codex', 'claude', 'manual') -or $fields['Reintentos'] -ne '1') {
+        throw 'Formato inválido en docs/tanda.md. Se requieren Límite, Revisor y Reintentos: 1.'
+    }
+    if ($model -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]*$') { throw 'Configura un identificador válido en «Modelo» de docs/tanda.md.' }
+    if ($uiMode -cnotin @('manual', 'delegada')) { throw '«Aceptación UI» debe ser manual o delegada.' }
+    $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
+    if (!$reviewPaths.Count -or @($reviewPaths | Where-Object { !$_ -or $_ -match '^/|:|(?:^|/)\.\.(?:/|$)' }).Count) {
+        throw '«Rutas con revisión» requiere patrones relativos al repositorio separados por comas.'
+    }
+    $reviewPatterns = foreach ($pathPattern in $reviewPaths) {
+        try {
+            $wildcard = [System.Management.Automation.WildcardPattern]::new($pathPattern, 'IgnoreCase')
+            $null = $wildcard.IsMatch('')
+            $wildcard
+        } catch {
+            throw "Patrón inválido en «Rutas con revisión»: $pathPattern"
+        }
+    }
+    $retries = [int]$fields['Reintentos']
     $roadmap = @(Get-Content -LiteralPath 'roadmap.md' | ForEach-Object {
         if ($_ -cmatch '^\s*\|\s*(M\d{2}|\[(M\d{2})\]\([^)]+\))\s*\|') {
             if ($Matches[2]) { $Matches[2] } else { $Matches[1] }
@@ -594,6 +704,12 @@ try {
     if ($limit -notin $roadmap) { throw "$limit no aparece en roadmap.md." }
     $modules = @($roadmap | Select-Object -First (1 + [array]::IndexOf($roadmap, $limit)))
     if (($modules | Sort-Object -Unique).Count -ne $modules.Count) { throw 'Hay módulos duplicados en el tramo autorizado del roadmap.' }
+    if ($Aceptar) {
+        $Aceptar = $Aceptar.ToUpperInvariant()
+        if ($Modulo -and $Modulo -ne $Aceptar) { throw '«-Modulo» y «-Aceptar» deben indicar el mismo módulo.' }
+        if ($HastaFase -lt 3) { throw '«-Aceptar» requiere ejecutar al menos la fase 3.' }
+        $Modulo = $Aceptar
+    }
     if ($Modulo) {
         $Modulo = $Modulo.ToUpperInvariant()
         if ($Modulo -notin $modules) { throw "$Modulo queda fuera de la tanda autorizada por docs/tanda.md." }
@@ -619,7 +735,13 @@ try {
             Get-Content -Raw -LiteralPath $runPath | ConvertFrom-Json -AsHashtable
         } else {
             [ordered]@{ fase = 1; estado = 'pendiente'; motivo = ''; commit = $null; pruebas = 'sin ejecutar'
-                revision = 'no aplica'; actualizado = $null }
+                revision = 'no aplica'; revision_forzada = $false; actualizado = $null }
+        }
+        $uiCheckpoint = if (($Aceptar -or $run.fase -eq 3) -and (Test-Path -LiteralPath $journalPath)) {
+            (Get-Content -Raw -LiteralPath $journalPath | ConvertFrom-Json -AsHashtable).ui
+        }
+        if ($Aceptar -and ($run.fase -lt 3 -or $run.estado -eq 'hecho' -or $uiCheckpoint -notin @('pendiente', 'aceptada'))) {
+            throw "$id carece de una aceptación de interfaz que se pueda reanudar."
         }
         if ($run.estado -eq 'hecho') {
             $pendingClosure = !$Simulacro -and (Test-Path -LiteralPath $journalPath) -and
@@ -635,11 +757,24 @@ try {
             break
         }
         if ($Simulacro) {
+            if ($uiCheckpoint -eq 'pendiente') {
+                if (!$Aceptar) {
+                    Show-UIAcceptance
+                    break
+                }
+                Write-Host "$id — se registraría la aceptación en navegador y se retomaría la fase 3."
+            }
             for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
                 if (!($phase -eq 4 -and $run.fase -ge 4 -and $run.revision -eq 'no aplica')) {
                     Show-Plan $phase
                 }
-                if ($phase -eq 3) { Write-Host "git tag --no-sign $id <commit de aceptación, si falta la etiqueta>" }
+                if ($phase -eq 2 -and $uiMode -eq 'manual') {
+                    Write-Host "$id — si el diff toca frontend/, se requiere -Aceptar $id para llegar a la fase 3."
+                }
+                if ($phase -eq 3) {
+                    Write-Host "git tag --no-sign $id <commit de aceptación, si falta la etiqueta>"
+                    Write-Host "$id — la revisión se forzaría si el diff coincide con «Rutas con revisión» en docs/tanda.md."
+                }
                 Update-Roadmap "$id fase $phase"
             }
             continue

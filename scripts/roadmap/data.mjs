@@ -108,13 +108,17 @@ function readRun(root, id) {
     return null;
   }
   if (!record || typeof record !== 'object') return null;
+  const motivo = typeof record.motivo === 'string' && record.motivo.trim() ? record.motivo.trim() : null;
   return {
     fase: Number.isInteger(record.fase) && record.fase >= 1 && record.fase <= 5 ? record.fase : null,
     estado: states.has(record.estado) ? record.estado : null,
-    motivo: typeof record.motivo === 'string' && record.motivo.trim() ? record.motivo.trim() : null,
+    motivo,
+    aceptacion_pendiente: record.fase === 3 && record.estado === 'parado' &&
+      motivo?.toLowerCase() === 'pendiente de aceptación en navegador',
     commit: typeof record.commit === 'string' && hashId.test(record.commit) ? record.commit : null,
     pruebas: testStates.has(record.pruebas) ? record.pruebas : null,
     revision: reviewStates.has(record.revision) ? record.revision : null,
+    revision_forzada: record.revision_forzada === true,
     actualizado: typeof record.actualizado === 'string' && validDate(record.actualizado.slice(0, 10))
       && Number.isFinite(Date.parse(record.actualizado)) ? record.actualizado : null,
   };
@@ -348,6 +352,9 @@ function readBatch(settings, modules) {
     state,
     reason: stopped ? stopped.run.motivo ?? null : null,
     blockedModule: stopped?.id ?? null,
+    forcedReviews: scope
+      .filter(({ run }) => run?.revision_forzada && run.revision === 'pendiente' && run.estado !== 'hecho')
+      .map(({ id }) => id),
   };
 }
 

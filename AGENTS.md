@@ -109,10 +109,10 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Autorizaciones permanentes
 
-- Implementar y aceptar por delegación los módulos del roadmap dentro del límite autorizado en [docs/tanda.md](docs/tanda.md). Ese fichero es la única fuente de autorización de tanda.
+- Implementar los módulos del roadmap dentro del límite autorizado en [docs/tanda.md](docs/tanda.md). La aceptación es delegada salvo cuando se exige la aceptación manual en navegador. Ese fichero es la única fuente de autorización de tanda.
 - Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
 - Decisiones reversibles: adoptar tu recomendación, marcarla «provisional» en `docs/decisions.md` y seguir.
-- Parar solo si una decisión es irreversible o afecta a varios módulos.
+- Escalar al usuario las decisiones irreversibles o que afectan a varios módulos.
 - Cuota: reanudar solo con el reinicio ordinario. Los restablecimientos manuales los hago yo.
 - Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
 - Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
@@ -120,9 +120,10 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Ejecución automática
 
-- Consulta [docs/tanda.md](docs/tanda.md). Un cambio de autorización o de revisor debe quedar en un commit local de configuración.
+- Consulta [docs/tanda.md](docs/tanda.md). Registra los cambios de configuración de la tanda en un commit local.
 - Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
-- Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. El modelo local se puede ajustar con `DUOSTUDY_CODEX_MODEL`.
+- Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. Codex usa el campo `Modelo` de la tanda.
+- Con `Aceptación UI: manual`, la tanda pausa los cambios de `frontend/` tras la fase 2. Prueba en navegador los criterios que muestra el ejecutor y, si se cumplen, reanuda en fase 3 con `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx`. Con `delegada`, Codex comprueba esos criterios.
 - Relanza el mismo comando para retomar la fase guardada en docs/runs/. Conserva scripts/auto/logs/ y resuelve las decisiones bloqueantes en la cola.
 - En revisión manual, lee el revision.md y guarda el resultado en la ruta indicada. Si persisten hallazgos, registra la corrección en un commit local del módulo y usa el revisor manual.
 
@@ -137,6 +138,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Usa `.\scripts\revision.ps1 M08` para comparar M07 con M08. La base predeterminada es la etiqueta del módulo anterior.
 - Para dar ambos extremos, usa `.\scripts\revision.ps1 -Base M03 -Final M04-M08`.
 
-- Solo si el cambio toca datos, contratos de API o reglas de negocio.
+- Marca la revisión externa si el cambio toca datos, contratos de API o reglas de negocio.
+- `Rutas con revisión` contiene patrones de PowerShell separados por comas y relativos a la raíz. El comodín `*` incluye rutas anidadas. Tras la fase 3, si alguna ruta del diff coincide, el ejecutor exige revisión aunque la ficha marque «no» y en ese caso registra `revision_forzada: true` en `docs/runs/Mxx.json`.
 - Prompt de revisión: «Lee AGENTS.md y el contexto adjunto. Revisa el diff entre los commits indicados contra los criterios de aceptación del módulo. Señala hasta tres fallos concretos con archivo, impacto y caso de reproducción. Si no hay ninguno, responde OK. Indica qué no has podido comprobar.»
 - Tras una revisión: verifica los hallazgos, corrige los confirmados, repite las pruebas y regístralo. Si no hay revisor con cuota, déjala pendiente en `context.md`.

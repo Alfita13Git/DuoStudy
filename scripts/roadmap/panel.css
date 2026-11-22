@@ -170,6 +170,7 @@ main { padding-block: 32px 58px; }
 .queue-items strong { display: block; margin: 5px 0; }
 .queue-items .muted { margin-top: 6px; font-size: .86rem; }
 .badge { display: inline-flex; width: fit-content; align-items: center; gap: 5px; background: #edf1ec; color: #45574b; border-radius: 999px; font-size: .76rem; font-weight: 900; line-height: 1.2; padding: 5px 9px; white-space: nowrap; }
+.badge--wrap { max-width: 100%; white-space: normal; }
 .badge .icon { width: 13px; height: 13px; }
 .badge--done { color: #25551d; background: #e6f6dc; }
 .badge--active { color: #194f82; background: #e8f2fc; }
