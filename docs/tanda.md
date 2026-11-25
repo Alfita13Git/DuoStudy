@@ -1,4 +1,4 @@
-Límite: M09
+Límite: M10
 Revisor: codex
 Reintentos: 1
 Modelo: gpt-6.2-ultra
