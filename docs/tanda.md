@@ -1,7 +1,8 @@
 Límite: M10
 Revisor: codex
 Reintentos: 1
-Modelo: gpt-6.2-sol
+Modelo: gpt-6.1-terra
+Esfuerzo: low
 Aceptación UI: delegada
 Rutas con revisión: backend/app/*, backend/migrations/*, backend/alembic.ini, frontend/src/api.ts, frontend/src/api/*, frontend/src/contracts/*, shared/*, contracts/*, docs/contracts/*
 Aviso: sí
