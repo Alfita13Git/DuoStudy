@@ -1,0 +1,11 @@
+{
+  "type": "object",
+  "properties": {
+    "reversible": {"type": "boolean"},
+    "opcion": {"type": "string"},
+    "objecion_riesgo": {"type": "boolean"},
+    "razon": {"type": "string"}
+  },
+  "required": ["reversible", "opcion", "objecion_riesgo", "razon"],
+  "additionalProperties": false
+}

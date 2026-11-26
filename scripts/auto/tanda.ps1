@@ -4,6 +4,7 @@ param(
     [ValidatePattern('^M[0-9]{2}$')][string]$Modulo,
     [ValidateRange(1, 5)][int]$HastaFase = 5,
     [switch]$Simulacro,
+    [switch]$ResolverParada,
     [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar,
     [ValidatePattern('^M[0-9]{2}$')][string]$Fallo
 )
@@ -20,6 +21,20 @@ $panelPath = if ($panelJob -match '\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}
     Join-Path $logs "panel-$panelJob"
 }
 $decisionFiles = @('docs/cola-decisiones.md', 'docs/decisions.md')
+$batch = @{
+    id = [guid]::NewGuid().ToString('N').Substring(0, 12)
+    started = [DateTimeOffset]::Now
+    result = 'completada'
+    message = ''
+    exitCode = 0
+    modules = [Collections.Generic.List[string]]::new()
+    decisions = [Collections.Generic.List[string]]::new()
+    evidence = [Collections.Generic.List[string]]::new()
+    pending = [Collections.Generic.List[string]]::new()
+    events = [Collections.Generic.List[string]]::new()
+}
+. (Join-Path $PSScriptRoot 'autonomia.ps1')
+. (Join-Path $PSScriptRoot 'autonomia-criterios.ps1')
 $claudeArgs = @('-p', '--permission-mode', 'plan', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--setting-sources', '', '--no-session-persistence', '--no-chrome')
 
@@ -64,6 +79,27 @@ function Get-Snapshot([string[]]$Except = @(), [switch]$FrontendOnly) {
     Invoke-Git diff --cached --raw --no-renames -- $directory @pathspec
 }
 
+function Get-AcceptanceSection {
+    if (!(Test-Path -LiteralPath $ficha -PathType Leaf)) { return '' }
+    $lines = Get-Content -LiteralPath $ficha
+    $level = 0
+    $section = foreach ($line in $lines) {
+        if ($line -match '^(#{1,6})\s+(.+?)\s*$') {
+            $headingLevel = $Matches[1].Length
+            $heading = $Matches[2]
+            if ($level -and $headingLevel -le $level) { break }
+            if (!$level -and $heading -match '^Criterios\b') { $level = $headingLevel }
+        }
+        if ($level -and $line -match '^(?: {0,3}\d+[.)]\s|\s{2,}\S|\t\S)') { $line.TrimEnd() }
+    }
+    return ($section -join $nl).Trim()
+}
+
+function Test-NeedsBrowser($Frontend) {
+    $Frontend.Count -gt 0 -or (Test-Path -LiteralPath "frontend/e2e/$id.json" -PathType Leaf) -or
+        (Get-AcceptanceSection) -match '(?i)\b(?:navegador|interfaz|teclado|pantalla)\b'
+}
+
 function Show-UIAcceptance {
     Write-Host "$id — $uiWaitReason."
     Write-Host "Prueba en el navegador los criterios de $ficha."
@@ -92,8 +128,11 @@ function Stop-ForUIAcceptance {
     $journal.ui = 'pendiente'
     $journal.uiSnapshot = @(Get-Snapshot -FrontendOnly)
     $run.fase = 3
-    Save-Run 'parado' $uiWaitReason -Remember
+    $journal.uiPhase = 3
+    $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash
+    Save-Run 'en curso' $uiWaitReason -Remember
     Show-UIAcceptance
+    Stop-Auto 'aceptacion_humana' $uiWaitReason "Comprueba los criterios de $ficha y usa Aceptar $id si se cumplen."
 }
 
 function Register-UIFailure {
@@ -103,6 +142,11 @@ function Register-UIFailure {
     $date = [DateTimeOffset]::Now.ToString('yyyy-MM-dd HH:mm zzz')
     $entry = "## Fallo comprobado en navegador — $date$nl$nl$quoted$nl"
     Write-Text (Join-Path $repo $ficha) ($original.TrimEnd() + $nl * 2 + $entry)
+    $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash
+    $batch.result = 'parada dura'
+    $batch.message = $uiWaitReason
+    $batch.exitCode = 2
+    $batch.pending.Add("$($run.pendiente_id) · $id · $uiWaitReason")
     Save-Run 'parado' $uiWaitReason -Remember
     Write-Host "$id — fallo anotado en $ficha. La aceptación sigue pendiente."
 }
@@ -111,7 +155,9 @@ function Assert-Scope([string[]]$Allowed, [switch]$AllowRun) {
     $unexpected = @(Get-Changed | Where-Object {
         $_.Path -notin $Allowed -and !($AllowRun -and $_.Path -eq $runRelative)
     })
-    if ($unexpected) { throw "Cambios ajenos al módulo: $($unexpected.Path -join ', ')." }
+    if ($unexpected) {
+        Stop-Auto 'alcance' "Cambios ajenos al módulo: $($unexpected.Path -join ', ')." 'Inspecciona git status y conserva los cambios ajenos antes de reanudar.'
+    }
 }
 
 function Assert-Decisions {
@@ -132,7 +178,9 @@ function Assert-Decisions {
             }
         }
     }
-    if ($blocks) { throw "Decisión bloqueante: $($blocks -join ', '). Consultar docs/cola-decisiones.md." }
+    if ($blocks) {
+        Stop-Auto 'decision_pendiente' "Decisión bloqueante: $($blocks -join ', ')." 'Responde en la cola de decisiones o en el panel y confirma la resolución.'
+    }
 }
 
 function Save-Run($State, $Reason, [switch]$Remember) {
@@ -162,17 +210,18 @@ function Assert-Resume {
         }
         $control = @('docs/tanda.md') + $operatorFiles
         $manualScope = @($ficha) + $journal.scope
-        $manualFix = $run.fase -eq 5 -and $journal.correction -eq 'con hallazgos' -and $reviewer -eq 'manual'
+        $manualFix = $run.fase -eq 5 -and !$autonomous -and $reviewer -eq 'manual' -and
+            ($journal.correction -eq 'con hallazgos' -or ($ResolverParada -and $run.parada_dura -eq 'revision_desacuerdo'))
         $beforePreparation = $run.estado -eq 'parado' -and $run.fase -eq 1 -and
             !$run.commit -and !$journal.base -and !$journal.scope -and !$journal.snapshot
         foreach ($commit in (Invoke-Git rev-list --reverse $range)) {
             $paths = @(Get-CommitPaths $commit)
             if (!($paths | Where-Object { $_ -notin $control })) { continue }
             $subject = Invoke-Git show -s '--format=%s' $commit
-            if ($beforePreparation -and $subject -cmatch '^Docs: ' -and
-                !($paths | Where-Object { $_ -cnotin @('AGENTS.md', 'scripts/auto/tanda.ps1') -and $_ -cnotlike 'scripts/panel/*' })) {
-                continue
-            }
+            if ($beforePreparation -and $subject -cmatch '^Docs: ' -and !($paths | Where-Object {
+                $_ -cnotin @('AGENTS.md', '.gitignore', 'docs/analisis-autonomia.md', 'docs/decisiones-flujo.md', 'docs/operacion-autonoma.md') -and
+                $_ -cnotmatch '^(?:scripts/(?:auto|panel|roadmap)/|frontend/e2e/|docs/fases/fase[1-5]\.md$)'
+            })) { continue }
             if (!$manualFix -or $subject -cnotmatch ('^' + $id + ': ') -or
                 ($paths | Where-Object { $_ -notin $manualScope })) {
                 throw "Cambios ajenos al punto de control en el commit $commit."
@@ -181,6 +230,7 @@ function Assert-Resume {
         }
     }
     $exceptions = $operatorFiles
+    if ($ResolverParada -and $run.parada_dura -eq 'pruebas') { $exceptions += @($journal.scope | Where-Object { $_ }) }
     if ($reviewer -eq 'manual' -and $run.estado -in @('parado', 'pendiente') -and (Test-PanelReviewChange)) {
         $exceptions += $reviewRelative
     }
@@ -197,6 +247,7 @@ function Get-CodexArgs($Phase, $OutputPath, $Prompt) {
     $sandbox = if ($Phase -eq 4) { 'read-only' } else { 'workspace-write' }
     $arguments = @('exec', '-C', $repo, '--sandbox', $sandbox, '-m', $model, '-o', $OutputPath)
     if ($effort -ne 'default') { $arguments += @('-c', ('model_reasoning_effort="{0}"' -f $effort)) }
+    if ($autonomous) { $arguments += @('-c', 'approval_policy="never"') }
     if ($Phase -eq 4) { $arguments += '--ephemeral' }
     $arguments + $Prompt
 }
@@ -252,16 +303,53 @@ function Assert-Process($Result, $Label, $Trace) {
         throw ('{0}: el modelo configurado «{1}» no está disponible. Corrige «Modelo» en docs/tanda.md y consulta {2}.' -f $Label, $model, $Trace)
     }
     $cause = switch -Regex ($Result.Text) {
-        'model_not_found|model.{0,100}(not supported|not available|does not exist)' { 'modelo no disponible para esta cuenta'; break }
         'Windows sandbox.*(?:failed|error)|(?:sandbox|elevated).{0,40}helper|CreateProcessAsUserW|sandbox setup failed' { 'fallo de arranque del sandbox de Windows'; break }
-        'usage.limit|quota|rate.limit|Too Many Requests|\b429\b' { 'cuota o límite de solicitudes'; break }
         'authentication (?:failed|required)|unauthorized|invalid_api_key|status.{0,15}\b401\b|please log in|not logged in|not authenticated' { 'error de autenticación'; break }
+        'usage.limit|quota.{0,25}(?:exceed|exhaust)|rate.limit.{0,40}(?:exceed|reached)|Too Many Requests|(?:HTTP|status|response).{0,30}\b429\b' { 'cuota o límite de solicitudes'; break }
+        'connection (?:reset|timed out)|ECONNRESET|ETIMEDOUT|temporarily unavailable|(?:HTTP|status|response).{0,30}\b5(?:00|02|03|04)\b' { 'fallo transitorio de transporte'; break }
         default { 'error de ejecución' }
     }
-    throw ('{0}: {1} (salida {2}). Consulta {3}.' -f $Label, $cause, $Result.Code, $Trace)
+    $failure = [InvalidOperationException]::new(('{0}: {1} (salida {2}). Consulta {3}.' -f $Label, $cause, $Result.Code, $Trace))
+    if ($Label -like 'Codex *' -and $cause -in @('cuota o límite de solicitudes', 'fallo transitorio de transporte')) {
+        $failure.Data['AutoTransient'] = $true
+    }
+    throw $failure
 }
 
 function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '', [switch]$KeepFrontend) {
+    if (!$autonomous -or $Phase -eq 4) { return Invoke-CodexOnce $Phase $Prompt $Allowed $Suffix -KeepFrontend:$KeepFrontend }
+    $key = "codex-f$Phase$Suffix"
+    $proposalFile = Join-Path $logs "$id-propuesta.json"
+    $instruction = @(
+        'El ejecutor es el único escritor de la cola y de docs/decisions.md. Lee los acuerdos existentes.'
+        "Si surge una decisión sin resolver, detén el trabajo antes de aplicarla y escribe una sola propuesta JSON en $proposalFile."
+        'Campos: id (D-M99-abc), pregunta, categoria, modulos y opciones (al menos dos objetos con id y texto; primero la recomendación).'
+        'Categorías: reversible, modelo-de-datos, exportacion, borrado, seguridad, coste, transversal, irreversible.'
+        'modulos es una lista de IDs Mxx, tramos Mxx–Myy o todos. Señala categorías reservadas aunque el cambio parezca pequeño.'
+        'Si se registra una decisión provisional, la siguiente sesión retomará esta misma fase desde el registro.'
+    ) -join $nl
+    if ($journal.proposal) {
+        if ($journal.proposal.step -cne $key) { throw 'La propuesta guardada corresponde a otro paso.' }
+        Resolve-ProposedDecision $journal.proposal.value
+    }
+    do {
+        if (Test-Path -LiteralPath $proposalFile) { Remove-Item -LiteralPath $proposalFile }
+        $response = Invoke-WithAutoRetry $key {
+            Invoke-CodexOnce $Phase ($Prompt + $nl + $instruction) $Allowed $Suffix -KeepFrontend:$KeepFrontend
+        }
+        if (!(Test-Path -LiteralPath $proposalFile -PathType Leaf)) { return $response }
+        try {
+            $proposal = ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($proposalFile)) -AsHashtable
+        } catch {
+            Stop-Auto 'formato' "Propuesta de decisión inválida en $proposalFile." 'Revisa la propuesta antes de continuar.'
+        }
+        $journal.proposal = @{ step = $key; value = $proposal }
+        Save-Run 'en curso' 'Propuesta guardada; falta resolverla.' -Remember
+        Resolve-ProposedDecision $proposal
+    } while ($true)
+}
+
+function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
     Assert-PanelRunning
     $name = "$id-f$Phase$Suffix"
     $outputFile = Join-Path $logs "$name.md"
@@ -271,6 +359,8 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '',
     $before = (Get-FileHash -LiteralPath $runPath).Hash
     $index = (Invoke-Git diff --cached --raw --no-renames) -join $nl
     $frontendBefore = if ($KeepFrontend) { (Get-Snapshot -FrontendOnly) -join $nl }
+    $criteria = if (($autonomous -or $KeepFrontend) -and $Phase -in @(2, 3, 5)) { Get-AcceptanceSection }
+    $controls = if ($autonomous) { (Get-ControlSnapshot -AllowScope:($Phase -eq 1)) -join $nl }
     $arguments = Get-CodexArgs $Phase $outputFile $Prompt
     $result = Invoke-Logged 'codex' $arguments $trace
     if ((Invoke-Git rev-parse HEAD) -ne $head) { throw 'Cambió HEAD fuera del commit controlado por el ejecutor.' }
@@ -281,24 +371,42 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '',
         throw 'El índice de Git cambió durante la fase.'
     }
     Assert-Scope $Allowed -AllowRun
+    if ($autonomous -and $controls -cne ((Get-ControlSnapshot -AllowScope:($Phase -eq 1)) -join $nl)) {
+        Stop-Auto 'alcance' 'Codex modificó archivos de gobierno, la rama o las referencias.' 'Inspecciona Git y los registros antes de reanudar.'
+    }
+    if ($null -ne $criteria -and $criteria -cne (Get-AcceptanceSection)) {
+        Stop-Auto 'alcance' 'La fase cambió los criterios de aceptación establecidos.' 'Comprueba la ficha y restaura los criterios aprobados antes de continuar.'
+    }
     if ($KeepFrontend -and $frontendBefore -cne ((Get-Snapshot -FrontendOnly) -join $nl)) {
         throw 'El frontend cambió durante la fase 3. Restaura el diff de interfaz anterior a esta fase.'
     }
     if ($result.Code -ne 0 -and $Phase -ne 4) {
         Save-Run 'en curso' 'Ejecución interrumpida dentro del alcance.' -Remember
     }
-    Assert-Process $result "Codex $id fase $Phase" $trace
+    Assert-PanelRunning
+    $hasProposal = $autonomous -and $Phase -ne 4 -and (Test-Path -LiteralPath (Join-Path $logs "$id-propuesta.json") -PathType Leaf)
+    try {
+        Assert-Process $result "Codex $id fase $Phase" $trace
+    } catch {
+        if (!$hasProposal -or !$_.Exception.Data['AutoTransient']) { throw }
+        $batch.events.Add("$id · llegó una propuesta antes de interrumpirse el transporte. $trace")
+    }
+    if ($hasProposal) { return '' }
     if (!(Test-Path -LiteralPath $outputFile -PathType Leaf)) { throw "Codex no produjo $outputFile." }
     return [IO.File]::ReadAllText($outputFile).Trim()
 }
 
 function Get-PhasePrompt($Phase, $Extra = '') {
+    $uiInstructions = if ($uiMode -eq 'automática' -and $Phase -in @(1, 2)) {
+        "Si hay cambios de interfaz, incluye frontend/e2e/$id.json en el alcance y sigue frontend/e2e/README.md para automatizar los criterios comprobables."
+    }
     $phaseText = [IO.File]::ReadAllText((Join-Path $repo "docs/fases/fase$Phase.md"))
     @(
         "Fase $Phase — $id. Trabaja únicamente en este módulo."
         "Ficha: $ficha. Autorización: docs/tanda.md. Aplica AGENTS.md."
-        'El ejecutor administra Git, docs/runs y docs/reviews. No hagas staging, commits ni push.'
+        'El ejecutor administra Git, docs/runs y docs/reviews. No hagas staging, commits, push, cambios de configuración, cambios de referencias ni borrado de datos. Usa solo datos de prueba sintéticos.'
         $phaseText
+        if ($uiInstructions) { $uiInstructions }
         $Extra
     ) -join $nl
 }
@@ -306,6 +414,8 @@ function Get-PhasePrompt($Phase, $Extra = '') {
 function Test-Product($Phase, $Suffix = '') {
     Assert-PanelRunning
     $before = @(Get-Snapshot)
+    $controls = (Get-ControlSnapshot) -join $nl
+    $runHash = (Get-FileHash -LiteralPath $runPath).Hash
     $head = Invoke-Git rev-parse HEAD
     $commands = @(
         @{ Folder = 'backend'; Exe = '.\.venv\Scripts\python.exe'; Args = @('-m', 'pytest', '-q', '-s') }
@@ -327,7 +437,9 @@ function Test-Product($Phase, $Suffix = '') {
             Pop-Location
         }
     }
-    if ((Invoke-Git rev-parse HEAD) -ne $head -or ($before -join $nl) -cne (@(Get-Snapshot) -join $nl)) {
+    if ((Invoke-Git rev-parse HEAD) -ne $head -or ($before -join $nl) -cne (@(Get-Snapshot) -join $nl) -or
+        $controls -cne ((Get-ControlSnapshot) -join $nl) -or
+        !(Test-Path -LiteralPath $runPath) -or (Get-FileHash -LiteralPath $runPath).Hash -cne $runHash) {
         throw 'El árbol de Git cambió durante las pruebas.'
     }
     $run.pruebas = if ($failed) { 'fallo' } else { 'ok' }
@@ -346,9 +458,12 @@ function Get-RetrySuffix($Attempt) {
 function Assert-Tests($Phase) {
     for ($attempt = 0; $attempt -le $retries; $attempt++) {
         $failures = @(Test-Product $Phase (Get-RetrySuffix $attempt))
-        if (!$failures) { return }
+        if (!$failures) {
+            if ($attempt) { $batch.events.Add("$id · fase $Phase · pruebas recuperadas tras un fallo. Consulta $logs.") }
+            return
+        }
     }
-    throw "Pruebas fallidas en $($failures -join ', ') tras $($retries + 1) intento(s). Consulta $logs."
+    Stop-Auto 'pruebas' "Pruebas fallidas en $($failures -join ', ') tras $($retries + 1) intento(s)." "Revisa $logs, corrige el fallo y confirma la resolución."
 }
 
 function Get-CommitPaths($Commit) {
@@ -356,21 +471,23 @@ function Get-CommitPaths($Commit) {
     $names.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)
 }
 
-function New-ModuleCommit($Subject, [string[]]$Allowed, [switch]$IncludeRun) {
+function New-ModuleCommit($Subject, [string[]]$Allowed, [switch]$IncludeRun, [string[]]$ExceptPaths = @()) {
     Assert-PanelRunning
     Assert-Scope $Allowed -AllowRun
     Assert-Decisions
-    $paths = @(Get-Changed | Where-Object { $IncludeRun -or $_.Path -ne $runRelative } | ForEach-Object Path)
+    $paths = @(Get-Changed | Where-Object { $_.Path -cnotin $ExceptPaths -and ($IncludeRun -or $_.Path -ne $runRelative) } | ForEach-Object Path)
     if (!$paths) { throw 'No hay cambios comprobados para el commit.' }
     $parent = Invoke-Git rev-parse HEAD
     $literalPaths = @($paths | ForEach-Object { ":(literal)$_" })
     Invoke-Git add -A -- @literalPaths | Out-Host
+    $expectedTree = Invoke-Git write-tree
     Invoke-Git commit --only -m $Subject -- @literalPaths | Out-Host
     $commit = Invoke-Git rev-parse HEAD
     $actualParent = Invoke-Git show -s '--format=%P' $commit
     $actualSubject = Invoke-Git show -s '--format=%s' $commit
     $actualPaths = @(Get-CommitPaths $commit)
     if ($commit -eq $parent -or $actualParent -ne $parent -or $actualSubject -cne $Subject -or
+        (Invoke-Git rev-parse ($commit + '^{tree}')) -ne $expectedTree -or
         (Compare-Object @($paths | Sort-Object) @($actualPaths | Sort-Object))) {
         throw "El commit nuevo no coincide con el alcance comprobado: $commit."
     }
@@ -431,7 +548,8 @@ function Test-PanelReviewChange {
     try { $null = Get-ReviewResult $body } catch { return $false }
     $section = Get-PanelReviewSection $target $body
     $content = $utf8.GetString([IO.File]::ReadAllBytes((Join-Path $repo $reviewRelative)))
-    if (!$again) { return $content -ceq $section }
+    $appendAutonomous = $run.fase -eq 4 -and $run.parada_dura -eq 'revision_desacuerdo'
+    if (!$again -and !$appendAutonomous) { return $content -ceq $section }
 
     $previousHash = $journal.reviewHash
     if (!$previousHash) {
@@ -456,6 +574,20 @@ function Test-PanelReviewChange {
 
 function Invoke-Review([switch]$Again) {
     Assert-PanelRunning
+    if ($autonomous) {
+        $key = if ($Again) { 'review-verificacion' } else { 'review-inicial' }
+        $pair = Invoke-WithAutoRetry $key { Invoke-AutoReview -Again:$Again }
+        $previous = if ($Again -and $journal.initialReview) { $journal.initialReview + $nl * 2 } else { '' }
+        Write-Text (Join-Path $repo $reviewRelative) ($previous + $pair.Body + $nl)
+        $batch.evidence.Add($reviewRelative)
+        if ($pair.Status -eq 'desacuerdo') {
+            Save-Run 'en curso' 'Informes independientes conservados.' -Remember
+            Stop-Auto 'revision_desacuerdo' 'Los revisores discrepan sobre el resultado.' $pair.Action
+        }
+        if (!$Again) { $journal.initialReview = $pair.Body }
+        if ($pair.Status -eq 'OK') { $journal.reviewedAuto = $run.commit }
+        return $pair.Status
+    }
     $head = Invoke-Git rev-parse HEAD
     $reviewedCommit = $run.commit
     $suffix = if ($Again) { '-verificacion' } else { '' }
@@ -528,6 +660,7 @@ function Show-Plan($Phase) {
     $extra = if ($Phase -eq 1) { "Ruta para guardar la lista de alcance: scripts/auto/logs/$id-alcance.txt." } else { '' }
     $prompt = Get-PhasePrompt $Phase $extra
     if ($Phase -eq 4) {
+        if ($autonomous) { Write-Host 'Dos sesiones codex exec --sandbox read-only con esquemas, sobre el mismo rango.'; return }
         $prompt = "Si la fase 3 requiere revisión. $prompt"
         switch ($reviewer) {
             'manual' { Write-Host ('& scripts/revision.ps1 -Base <base> -Final <commit> -OutputPath "scripts/auto/logs/{0}/revision.md"' -f $id); return }
@@ -549,6 +682,9 @@ function Read-Scope($Path) {
             (Test-Path -LiteralPath $path -PathType Container)) {
             throw "Ruta de alcance inválida: $path."
         }
+        if ($autonomous -and $path -cmatch '^(?:scripts/(?:auto|panel|roadmap)/|docs/(?:informes/|evidence/M[0-9]{2}/|acceptance/|cola-decisiones\.md$|decisions\.md$|pendientes\.md$|operacion-autonoma\.md$|decisiones-flujo\.md$|analisis-autonomia\.md$))') {
+            Stop-Auto 'alcance' "Ruta de gobierno propuesta en el alcance: $path." 'Corrige la ficha y el alcance del módulo.'
+        }
         $path
     }
 }
@@ -563,6 +699,14 @@ function Invoke-Module {
     }
 
     try {
+        if ($run.parada_dura -and !$ResolverParada -and !($Aceptar -and $run.parada_dura -eq 'aceptacion_humana') -and !$Fallo) {
+            $batch.result = 'parada dura'
+            $batch.message = $run.motivo
+            $batch.exitCode = 2
+            $batch.pending.Add("$($run.pendiente_id) · $id · $($run.motivo)")
+            Write-Host "$id — $($run.motivo) Consulta docs/pendientes.md."
+            return
+        }
         if ($hasCheckpoint) {
             Assert-Resume
         } else {
@@ -579,25 +723,51 @@ function Invoke-Module {
             return
         }
         Assert-Decisions
+        if ($ResolverParada -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
+            ($autonomous -or $reviewer -ne 'manual' -or !(Test-PanelReviewChange))) {
+            $batch.result = 'parada dura'
+            $batch.exitCode = 2
+            $batch.message = 'Guarda el resultado manual del rango y luego confirma. Requiere Autónomo: no y Revisor: manual.'
+            $batch.pending.Add("$($run.pendiente_id) · $id · $($run.motivo)")
+            Write-Host $batch.message
+            return
+        }
+        if ($ResolverParada -and $run.parada_dura -and $run.parada_dura -ne 'aceptacion_humana') {
+            Complete-Pending $run.pendiente_id
+            if ($run.parada_dura -ne 'cuota_agotada') { $journal.proposal = $null }
+            $run.parada_dura = $null
+            $run.pendiente_id = $null
+            $journal.retry = $null
+            $run.reintento = $null
+            Save-Run 'pendiente' 'Resolución confirmada por el operador.' -Remember
+        }
         $phaseAllowed = @($ficha) + $decisionFiles
         $scopeFile = Join-Path $logs "$id-alcance.txt"
         $closureFiles = @('context.md', $reviewRelative) + $decisionFiles
-        if ($run.fase -eq 3 -and !$run.commit) {
-            if ($journal.ui -eq 'pendiente') {
-                if (!$Aceptar) {
-                    if ($run.motivo -cne $uiWaitReason) { Save-Run 'parado' $uiWaitReason }
+        if ($journal.ui -eq 'pendiente' -and $run.fase -in @(3, 5)) {
+            if (!$Aceptar) {
+                if (!$run.parada_dura) {
                     Show-UIAcceptance
-                    return
+                    Stop-Auto 'aceptacion_humana' $uiWaitReason "Prueba los criterios de $ficha y usa Aceptar $id."
                 }
-                if (($journal.uiSnapshot -join $nl) -cne ((Get-Snapshot -FrontendOnly) -join $nl)) {
-                    throw 'El frontend cambió desde que se solicitó la aceptación en navegador.'
-                }
-                $journal.ui = 'aceptada'
-                Save-Run 'pendiente' 'Aceptación en navegador registrada.' -Remember
-            } elseif ($uiMode -eq 'manual' -and $journal.ui -ne 'aceptada' -and (Get-Snapshot -FrontendOnly)) {
-                Stop-ForUIAcceptance
+                $batch.result = 'parada dura'
+                $batch.exitCode = 2
+                $batch.message = $uiWaitReason
+                $batch.pending.Add("$($run.pendiente_id) · $id · $uiWaitReason")
                 return
             }
+            if (($journal.uiSnapshot -join $nl) -cne ((Get-Snapshot -FrontendOnly) -join $nl) -or
+                ($journal.uiFicha -and $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
+                Stop-Auto 'alcance' 'El frontend o la ficha cambió desde que se solicitó la aceptación.' 'Revisa el diff y el punto de control antes de volver a verificar la UI.'
+            }
+            $journal.ui = 'aceptada'
+            Complete-Pending $run.pendiente_id
+            $run.parada_dura = $null
+            $run.pendiente_id = $null
+            Save-Run 'pendiente' 'Aceptación en navegador registrada.' -Remember
+        } elseif ($run.fase -eq 3 -and !$run.commit -and $uiMode -eq 'manual' -and
+            $journal.ui -ne 'aceptada' -and (Get-Snapshot -FrontendOnly)) {
+            Stop-ForUIAcceptance
         }
         for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
             Assert-PanelRunning
@@ -605,7 +775,7 @@ function Invoke-Module {
             Assert-Decisions
             Save-Run 'en curso' "Fase $phase en curso." -Remember
             Write-Host "$id — fase $phase"
-            $moduleFiles = $phaseAllowed + $journal.scope
+            $moduleFiles = $phaseAllowed + @($journal.scope | Where-Object { $_ }) + @($journal.evidence | Where-Object { $_ })
             switch ($phase) {
                 1 {
                     if (Test-Path -LiteralPath $scopeFile) { Remove-Item -LiteralPath $scopeFile }
@@ -621,9 +791,12 @@ function Invoke-Module {
                         if ($journal.phase2 -gt 0) {
                             $failures = @(Test-Product 2 (Get-RetrySuffix ($journal.phase2 - 1)))
                             Assert-Scope $moduleFiles -AllowRun
-                            if (!$failures) { break }
+                            if (!$failures) {
+                                if ($journal.phase2 -gt 1) { $batch.events.Add("$id · fase 2 · pruebas recuperadas tras corrección. Consulta $logs.") }
+                                break
+                            }
                             if ($journal.phase2 -ge (1 + $retries)) {
-                                throw "Pruebas fallidas en $($failures -join ', ') tras $($journal.phase2) intento(s). Consulta $logs."
+                                Stop-Auto 'pruebas' "Pruebas fallidas en $($failures -join ', ') tras $($journal.phase2) intento(s)." "Revisa $logs, corrige el fallo y confirma la resolución."
                             }
                         }
                         $extra = "Archivos previstos para esta fase: $($moduleFiles -join ', ')."
@@ -638,7 +811,7 @@ function Invoke-Module {
                     }
                 }
                 3 {
-                    $keepFrontend = $uiMode -eq 'manual' -or $journal.ui -eq 'aceptada'
+                    $keepFrontend = $uiMode -in @('manual', 'automática') -or $journal.ui -eq 'aceptada'
                     if (!$journal.subject) {
                         $prompt = Get-PhasePrompt 3 "Escribe aceptación y marca de revisión en $ficha. El ejecutor probará y creará el commit."
                         $response = Invoke-Codex 3 $prompt $moduleFiles -KeepFrontend:$keepFrontend
@@ -654,11 +827,19 @@ function Invoke-Module {
                         throw "Falta una única marca Revisión externa en $ficha."
                     }
                     $requestedReview = $marks[0].Matches[0].Groups[1].Value -eq 'sí'
-                    $run.revision = if ($requestedReview) { 'pendiente' } else { 'no aplica' }
+                    $run.revision = if ($requestedReview -or $autonomous) { 'pendiente' } else { 'no aplica' }
+                    if ($autonomous) { $run.candidato_autonomo = $true }
                     Save-Run 'en curso' 'Aceptación registrada en la ficha.' -Remember
                     Assert-Tests 3
                     if (!$run.commit) {
-                        if ($keepFrontend -and ($journal.uiSnapshot -join $nl) -cne ((Get-Snapshot -FrontendOnly) -join $nl)) {
+                        $frontend = @(Get-Snapshot -FrontendOnly)
+                        if ($uiMode -eq 'automática' -and (Test-NeedsBrowser $frontend) -and $journal.ui -ne 'aceptada' -and
+                            ($journal.ui -ne 'automatica' -or ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl) -or
+                            $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
+                            Test-BrowserAcceptance 3
+                            $moduleFiles = $moduleFiles + $journal.evidence
+                        }
+                        if ($keepFrontend -and ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl)) {
                             throw 'El frontend difiere del diff de interfaz autorizado para el commit.'
                         }
                         $base = Invoke-Git rev-parse HEAD
@@ -673,18 +854,31 @@ function Invoke-Module {
                             }
                         }
                     })
-                    $run.revision_forzada = !$requestedReview -and $matchingPaths.Count -gt 0
+                    $run.revision_forzada = !$requestedReview -and ($autonomous -or $matchingPaths.Count -gt 0)
                     if ($run.revision_forzada) {
                         $run.revision = 'pendiente'
-                        Write-Host ("$id — revisión forzada por rutas: " + ($matchingPaths -join ', '))
+                        Write-Host "$id — revisión independiente requerida."
                     }
                     Save-Run 'en curso' 'Commit de aceptación verificado.' -Remember
-                    Ensure-ModuleTag
+                    if ($autonomous) {
+                        $journal.deferTag = $true
+                        Save-Run 'en curso' 'Commit candidato a revisión independiente.' -Remember
+                    } else { Ensure-ModuleTag }
                 }
                 4 {
-                    if ($run.revision -ne 'no aplica') { $run.revision = Invoke-Review }
+                    if ($autonomous -or $run.revision -ne 'no aplica') { $run.revision = Invoke-Review }
                 }
                 5 {
+                    if ($autonomous -and !$journal.initialReview -and $journal.reviewedAuto -ne $run.commit) {
+                        $run.revision = Invoke-Review
+                        Save-Run 'en curso' 'Revisión autónoma del candidato registrada.' -Remember
+                        if ($journal.correction -and $run.revision -ne 'OK') {
+                            $journal.correction = 'con hallazgos'
+                            $journal.verified = $false
+                            Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
+                            Stop-Auto 'hallazgos_persistentes' 'Quedan hallazgos tras un ciclo de corrección.' "Revisa $reviewRelative y valida la corrección con revisión manual."
+                        }
+                    }
                     if (($run.revision -eq 'hallazgos' -or $journal.correction) -and !$journal.verified) {
                         $allowed = $moduleFiles + $reviewRelative
                         if (!$journal.correction) {
@@ -695,20 +889,39 @@ function Invoke-Module {
                         }
                         if ($journal.correction -eq 'preparada') {
                             Assert-Tests 5
+                            $frontend = @(Get-Snapshot -FrontendOnly)
+                            if ($uiMode -eq 'manual' -and $frontend.Count -and
+                                ($journal.uiPhase -ne 5 -or $journal.ui -ne 'aceptada')) {
+                                $journal.ui = 'pendiente'
+                                $journal.uiPhase = 5
+                                $journal.uiSnapshot = $frontend
+                                $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash
+                                Save-Run 'en curso' $uiWaitReason -Remember
+                                Stop-Auto 'aceptacion_humana' $uiWaitReason "Vuelve a probar en navegador los criterios afectados por la corrección y usa Aceptar $id."
+                            }
+                            $changesBrowserProduct = @(Get-Changed | Where-Object { $_.Path -cmatch '^(?:backend|frontend)/' -and $_.Path -in $moduleFiles }).Count
+                            if ($uiMode -eq 'automática' -and $changesBrowserProduct -and ($journal.uiPhase -or (Test-NeedsBrowser $frontend)) -and
+                                ($journal.uiPhase -ne 5 -or $journal.ui -notin @('aceptada', 'automatica') -or
+                                ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl) -or
+                                $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
+                                Test-BrowserAcceptance 5
+                                $moduleFiles = $moduleFiles + $journal.evidence
+                                $allowed = $moduleFiles + $reviewRelative
+                            }
                             if (@(Get-Changed | Where-Object Path -in $moduleFiles).Count) {
-                                $run.commit = New-ModuleCommit ('{0}: corregir hallazgos de revisión' -f $id) $allowed
+                                $run.commit = New-ModuleCommit ('{0}: corregir hallazgos de revisión' -f $id) $allowed -ExceptPaths @($reviewRelative)
                             }
                             $journal.correction = 'probada'
                             Save-Run 'en curso' 'Ciclo de corrección probado.' -Remember
                         }
-                        if ($journal.correction -eq 'con hallazgos' -and $reviewer -ne 'manual') {
-                            throw 'Quedan hallazgos tras un ciclo de corrección. Se requiere intervención manual.'
+                        if ($journal.correction -eq 'con hallazgos' -and ($autonomous -or $reviewer -ne 'manual')) {
+                            Stop-Auto 'hallazgos_persistentes' 'Quedan hallazgos tras un ciclo de corrección.' "Revisa $reviewRelative y decide la corrección. Usa el revisor manual para validarla."
                         }
                         $run.revision = Invoke-Review -Again
                         if ($run.revision -ne 'OK') {
                             $journal.correction = 'con hallazgos'
                             Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
-                            throw 'Quedan hallazgos tras un ciclo de corrección. Se requiere intervención manual.'
+                            Stop-Auto 'hallazgos_persistentes' 'Quedan hallazgos tras un ciclo de corrección.' "Revisa $reviewRelative y decide la corrección. Usa el revisor manual para validarla."
                         }
                         $journal.verified = $true
                         Save-Run 'en curso' 'Revisión de la corrección OK.' -Remember
@@ -731,6 +944,7 @@ function Invoke-Module {
                     Assert-Tests 5
                     Assert-Scope $closureFiles -AllowRun
                     Assert-Decisions
+                    if ($journal.deferTag) { Ensure-ModuleTag }
                     Save-Run 'hecho' 'Cierre verificado.' -Remember
                     $null = New-ModuleCommit "Docs: cerrar $id" $closureFiles -IncludeRun
                     Write-Host $journal.closing
@@ -738,13 +952,13 @@ function Invoke-Module {
             }
             if ($phase -eq 2 -and $uiMode -eq 'manual' -and (Get-Snapshot -FrontendOnly)) {
                 Stop-ForUIAcceptance
-                Update-Roadmap "$id fase $phase"
-                return
             }
             if ($phase -lt 5) {
                 $run.fase = $phase + 1
                 if ($phase -eq $HastaFase) {
-                    Save-Run 'parado' (Get-PhaseLimitReason) -Remember
+                    $batch.result = 'pausa solicitada'
+                    $batch.message = Get-PhaseLimitReason
+                    Save-Run 'parado' $batch.message -Remember
                 } else {
                     Save-Run 'pendiente' "Fase $phase completada." -Remember
                 }
@@ -765,14 +979,26 @@ function Invoke-Module {
         }
     } catch {
         $reason = $_.Exception.Message
-        Save-Run 'parado' $reason
         if ($_.Exception -is [OperationCanceledException]) {
-            Write-Host "$id — $reason"
-            return
+            $batch.result = 'pausa solicitada'
+            $batch.message = $reason
+            Save-Run 'parado' $reason
+        } elseif (!$run.parada_dura) {
+            $code = $_.Exception.Data['StopCode']
+            $action = $_.Exception.Data['StopAction']
+            if (!$code) {
+                $code = 'ejecucion'
+                $action = 'Resuelve la causa indicada. Comprueba git status y las trazas antes de confirmar la resolución.'
+            }
+            Register-HardStop $code $reason $action
+            $batch.exitCode = 2
+        } else {
+            $batch.result = 'parada dura'
+            $batch.exitCode = 2
+            $batch.message = $reason
+            $batch.pending.Add("$($run.pendiente_id) · $id · $($run.motivo) · $reason")
         }
-        $failure = [InvalidOperationException]::new("$id fase $($run.fase) — $reason", $_.Exception)
-        $failure.Data['ParadaRegistrada'] = $true
-        throw $failure
+        Write-Host "$id fase $($run.fase) — $reason"
     }
 }
 
@@ -781,9 +1007,17 @@ $lock = $null
 $roadmapStopReason = $null
 $roadmapStopModule = $null
 try {
+    if (!$Simulacro) {
+        [void][IO.Directory]::CreateDirectory($logs)
+        try {
+            $lock = [IO.File]::Open((Join-Path $logs 'tanda.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
+        } catch {
+            throw 'El ejecutor ya está activo o no pudo abrir su bloqueo en scripts/auto/logs.'
+        }
+    }
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
     $fields = @{}
-    $known = @('Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
+    $known = @('Autónomo', 'Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
     foreach ($line in ($tanda -split '\r?\n')) {
         if (!$line.Trim()) { continue }
         if ($line -notmatch '^([^:]+):\s*(.*?)\s*$') { throw "Línea inválida en docs/tanda.md: $line" }
@@ -791,6 +1025,8 @@ try {
         if ($key -notin $known -or $fields.ContainsKey($key)) { throw "Campo desconocido o repetido en docs/tanda.md: $key" }
         $fields[$key] = $Matches[2]
     }
+    if (($fields['Autónomo'] ?? 'no') -cnotin @('sí', 'no')) { throw '«Autónomo» debe ser sí o no.' }
+    $autonomous = $fields['Autónomo'] -ceq 'sí'
     $limit = $fields['Límite']
     $reviewer = $fields['Revisor']
     $model = $fields['Modelo']
@@ -805,7 +1041,7 @@ try {
     if ($effort -cnotin @('default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')) {
         throw '«Esfuerzo» debe ser default, none, minimal, low, medium, high, xhigh, max o ultra.'
     }
-    if ($uiMode -cnotin @('manual', 'delegada')) { throw '«Aceptación UI» debe ser manual o delegada.' }
+    if ($uiMode -cnotin @('manual', 'delegada', 'automática')) { throw '«Aceptación UI» debe ser manual, delegada o automática.' }
     $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
     if (!$reviewPaths.Count -or @($reviewPaths | Where-Object { !$_ -or $_ -match '^/|:|(?:^|/)\.\.(?:/|$)' }).Count) {
         throw '«Rutas con revisión» requiere patrones relativos al repositorio separados por comas.'
@@ -819,7 +1055,7 @@ try {
             throw "Patrón inválido en «Rutas con revisión»: $pathPattern"
         }
     }
-    $retries = [int]$fields['Reintentos']
+    $retries = if ($autonomous) { 1 } else { [int]$fields['Reintentos'] }
     $roadmap = @(Get-Content -LiteralPath 'roadmap.md' | ForEach-Object {
         if ($_ -cmatch '^\s*\|\s*(M\d{2}|\[(M\d{2})\]\([^)]+\))\s*\|') {
             if ($Matches[2]) { $Matches[2] } else { $Matches[1] }
@@ -848,21 +1084,25 @@ try {
         if ($HastaFase -lt 3) { throw '«-Aceptar» requiere ejecutar al menos la fase 3.' }
         $Modulo = $Aceptar
     }
+    if ($ResolverParada -and (!$Modulo -or $Aceptar -or $Fallo)) { throw '«-ResolverParada» requiere -Modulo Mxx y una resolución ya comprobada.' }
     if ($Modulo) {
         $Modulo = $Modulo.ToUpperInvariant()
         if ($Modulo -notin $modules) { throw "$Modulo queda fuera de la tanda autorizada por docs/tanda.md." }
+        if (!$Simulacro) {
+            foreach ($beforeId in $modules) {
+                if ($beforeId -eq $Modulo) { break }
+                $beforeRunPath = "docs/runs/$beforeId.json"
+                if ((Test-Path -LiteralPath $beforeRunPath) -and
+                    (Get-Content -Raw -LiteralPath $beforeRunPath | ConvertFrom-Json -AsHashtable).parada_dura) {
+                    Stop-Auto 'parada_previa' "$beforeId tiene una parada dura anterior a $Modulo." "Resuelve $beforeId desde la bandeja antes de continuar."
+                }
+            }
+        }
         $modules = @($Modulo)
     }
 
-    if (!$Simulacro) {
-        [void][IO.Directory]::CreateDirectory($logs)
-        try {
-            $lock = [IO.File]::Open((Join-Path $logs 'tanda.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
-        } catch {
-            throw 'El ejecutor ya está activo o no pudo abrir su bloqueo en scripts/auto/logs.'
-        }
-    }
-    Write-Host "Tanda hasta $limit · revisión $reviewer"
+    $description = if ($autonomous) { 'dos revisiones Codex' } else { "revisión $reviewer" }
+    Write-Host "Tanda hasta $limit · $description"
     foreach ($id in $modules) {
         Assert-PanelRunning
         $ficha = "docs/modules/$id.md"
@@ -876,13 +1116,13 @@ try {
             [ordered]@{ fase = 1; estado = 'pendiente'; motivo = ''; commit = $null; pruebas = 'sin ejecutar'
                 revision = 'no aplica'; revision_forzada = $false; actualizado = $null }
         }
-        $uiCheckpoint = if (($Aceptar -or $run.fase -eq 3) -and (Test-Path -LiteralPath $journalPath)) {
+        $uiCheckpoint = if (($Aceptar -or $run.fase -in @(3, 5)) -and (Test-Path -LiteralPath $journalPath)) {
             (Get-Content -Raw -LiteralPath $journalPath | ConvertFrom-Json -AsHashtable).ui
         }
         if ($Aceptar -and ($run.fase -lt 3 -or $run.estado -eq 'hecho' -or $uiCheckpoint -notin @('pendiente', 'aceptada'))) {
             throw "$id carece de una aceptación de interfaz que se pueda reanudar."
         }
-        if ($Fallo -and ($run.fase -ne 3 -or $run.estado -ne 'parado' -or $uiCheckpoint -cne 'pendiente' -or $run.commit)) {
+        if ($Fallo -and ($run.fase -notin @(3, 5) -or $run.estado -ne 'parado' -or $uiCheckpoint -cne 'pendiente')) {
             throw "$id carece de una aceptación de interfaz pendiente en la que anotar el fallo."
         }
         if ($Fallo -and $Simulacro) {
@@ -895,6 +1135,8 @@ try {
             if (!$pendingClosure) { Write-Host "$id — hecho, se omite."; continue }
         }
         if ([int]$run.fase -gt $HastaFase) {
+            $batch.result = 'pausa solicitada'
+            $batch.message = Get-PhaseLimitReason
             Write-Host "$id — siguiente fase: $($run.fase)."
             if ($run.estado -ne 'parado') {
                 $roadmapStopReason = Get-PhaseLimitReason
@@ -903,6 +1145,10 @@ try {
             break
         }
         if ($Simulacro) {
+            if ($run.parada_dura -and !$ResolverParada -and !$Aceptar) {
+                Write-Host "$id — parada dura: $($run.motivo) Consulta docs/pendientes.md."
+                break
+            }
             if ($uiCheckpoint -eq 'pendiente') {
                 if (!$Aceptar) {
                     Show-UIAcceptance
@@ -918,29 +1164,57 @@ try {
                     Write-Host "$id — si el diff toca frontend/, se requiere -Aceptar $id para llegar a la fase 3."
                 }
                 if ($phase -eq 3) {
-                    Write-Host "git tag --no-sign $id <commit de aceptación, si falta la etiqueta>"
-                    Write-Host "$id — la revisión se forzaría si el diff coincide con «Rutas con revisión» en docs/tanda.md."
+                    if (!$autonomous) { Write-Host "git tag --no-sign $id <commit de aceptación, si falta la etiqueta>" }
+                    if (!$autonomous) { Write-Host "$id — la revisión se forzaría si el diff coincide con «Rutas con revisión» en docs/tanda.md." }
                 }
                 Update-Roadmap "$id fase $phase"
             }
             continue
         }
+        $initial = [int]$run.fase
         Invoke-Module
+        $batch.modules.Add("$id · fase $initial → $($run.fase) · $($run.estado) · pruebas $($run.pruebas) · revisión $($run.revision) · $($run.motivo)")
         if ($run.estado -ne 'hecho') { break }
     }
 } catch {
-    if (!$_.Exception.Data['ParadaRegistrada']) { $roadmapStopReason = $_.Exception.Message }
+    $roadmapStopReason = $_.Exception.Message
+    $batch.message = $roadmapStopReason
     if ($_.Exception -is [OperationCanceledException]) {
-        Write-Host $_.Exception.Message
+        $batch.result = 'pausa solicitada'
+        Write-Host $roadmapStopReason
     } else {
-        [Console]::Error.WriteLine($_.Exception.Message)
-        exit 1
+        $batch.result = 'parada dura'
+        $batch.exitCode = 2
+        if ($lock -and $_.Exception.Data['StopCode'] -ne 'parada_previa') {
+            $code = $_.Exception.Data['StopCode'] ?? 'configuracion'
+            $action = $_.Exception.Data['StopAction'] ?? 'Corrige el estado o los ajustes indicados y vuelve a lanzar la tanda.'
+            $null = Add-Pending $code $roadmapStopReason $action
+        }
+        [Console]::Error.WriteLine($roadmapStopReason)
     }
 } finally {
     try {
         Update-Roadmap 'salida de la tanda' $roadmapStopReason $roadmapStopModule
+        if ($lock) { $report = Write-BatchReport }
+    } catch {
+        $batch.exitCode = 2
+        $batch.result = 'parada dura'
+        $batch.message = 'No se pudo guardar el informe de tanda. ' + $_.Exception.Message
+        [Console]::Error.WriteLine($batch.message)
     } finally {
-        if ($lock) { $lock.Dispose() }
-        Pop-Location
+        try {
+            if ($panelPath -and !$Simulacro) {
+                $finished = @{
+                    exitCode = $batch.exitCode; estado = $batch.result
+                    mensaje = if ($batch.message) { $batch.message } else { 'Tanda finalizada.' }
+                    informe = $report
+                }
+                Write-Text "$panelPath.resultado.json" (($finished | ConvertTo-Json) + $nl)
+            }
+        } finally {
+            if ($lock) { $lock.Dispose() }
+            Pop-Location
+        }
     }
 }
+exit $batch.exitCode

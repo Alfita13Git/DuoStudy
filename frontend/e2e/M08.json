@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "criterios": {
+    "1": {
+      "sha256": "783ff1bc85262f497795d12afcb2f4f21bbad6aa65d1bc208466831713425705",
+      "pasos": [
+        { "accion": "peticion", "ruta": "/api/asignaturas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Álgebra de prueba" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/1/temas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Vectores" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/1/temas/1/ejercicios", "metodo": "POST", "estado": 201, "cuerpo": { "titulo": "Ejercicio hecho en papel", "enunciado": "Calcula el producto escalar." } },
+        { "accion": "ancho", "px": 390 },
+        { "accion": "navegar", "ruta": "/#asignaturas/1/temas/1/ejercicios/1" },
+        { "accion": "texto", "selector": "main h1", "esperado": "Ejercicio hecho en papel" },
+        { "accion": "texto", "selector": "#completion-status", "esperado": "Sin completar" },
+        { "accion": "texto", "selector": "#rating-status", "esperado": "Sin valorar" },
+        { "accion": "json", "ruta": "/api/asignaturas/1/temas/1/ejercicios/1/respuesta", "esperado": { "borrador": null, "confirmada": null, "revision": 0 } },
+        { "accion": "tecla", "selector": "#complete-exercise", "tecla": "Tab" },
+        { "accion": "tecla", "selector": "#complete-exercise", "tecla": "Enter" },
+        { "accion": "texto", "selector": "#completion-status", "esperado": "Completado" },
+        { "accion": "texto", "selector": "#rating-status", "esperado": "Sin valorar" },
+        { "accion": "recargar" },
+        { "accion": "texto", "selector": "#completion-status", "esperado": "Completado" },
+        { "accion": "texto", "selector": "#rating-status", "esperado": "Sin valorar" },
+        { "accion": "ausente", "selector": "#rating-origin" },
+        { "accion": "json", "ruta": "/api/asignaturas/1/temas/1/ejercicios/1/progreso", "esperado": { "completado": true, "dominio": null, "procedencia": null } },
+        { "accion": "json", "ruta": "/api/asignaturas/1/temas/1/ejercicios/1/respuesta", "esperado": { "borrador": null, "confirmada": null, "revision": 0 } }
+      ]
+    }
+  }
+}

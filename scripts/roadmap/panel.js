@@ -321,7 +321,11 @@ function renderSummary() {
   batchHead.append(batchStatus);
   batch.append(batchHead);
   const batchData = element('dl', 'batch-data');
-  for (const [label, value] of [['Límite', data.batch.limit], ['Revisor', data.batch.reviewer], ['Reintentos', data.batch.retries]]) {
+  for (const [label, value] of [
+    ['Límite', data.batch.limit], ['Autónomo', data.batch.autonomous],
+    ['Revisor', data.batch.autonomous === 'Sí' ? 'Codex · doble' : data.batch.reviewer],
+    ['Reintentos de pruebas', data.batch.autonomous === 'Sí' ? 1 : data.batch.retries]
+  ]) {
     const fact = element('div');
     fact.append(element('dt', '', label), element('dd', '', shown(value)));
     batchData.append(fact);

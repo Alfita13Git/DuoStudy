@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "veredicto": {"type": "string", "enum": ["OK", "hallazgos", "insuficiente"]},
+    "comprobado": {"type": "string"},
+    "no_comprobado": {"type": "string"},
+    "hallazgos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "archivo": {"type": "string"},
+          "impacto": {"type": "string"},
+          "reproduccion": {"type": "string"}
+        },
+        "required": ["archivo", "impacto", "reproduccion"],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": ["veredicto", "comprobado", "no_comprobado", "hallazgos"],
+  "additionalProperties": false
+}

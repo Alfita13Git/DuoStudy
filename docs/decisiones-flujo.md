@@ -1,0 +1,15 @@
+# Decisiones del flujo autónomo
+
+Escalas de 1 a 5 en el orden **riesgo de aceptar un error / reversibilidad / coste / intervención evitada**. Menos riesgo y coste puntúan mejor hacia 1. Más reversibilidad e intervención evitada puntúan mejor hacia 5. Las paradas duras vetan una opción con cualquier puntuación.
+
+| ID | Alternativas y puntuación | Elección, mejor descarte y confirmación |
+|---|---|---|
+| F01 | A. Espera en el mismo punto, con cadencia 15, 30, 45, 60, 90 y 120 min (1/5/2/5). B. Agenda externa que recrea procesos (2/5/4/5). C. Reiniciar toda la fase por cualquier error (5/2/1/5). | A. B podría recuperarse de un reinicio del equipo, pero necesita identidad, autorización y coordinación adicionales. Se confirma A tras incluir supervisión de stop y validación antes de cada espera/reintento. |
+| F02 | A. Tres sesiones, mayoría de preferencia con vetos (2/4/3/5). B. Unanimidad sobre todas las opciones (1/4/3/3). C. Una recomendación del escritor (4/4/1/5). | A. B protege ante cualquier división, pero convierte preferencias reversibles en interrupciones. Se confirma A con unanimidad sobre reversibilidad y alcance, y veto de riesgo. |
+| F03 | A. Navegador con prueba por criterio y capturas (2/4/3/4). B. Aceptación humana completa (1/5/3/1). C. Afirmación del implementador con capturas a demanda (4/4/2/4). | A, por autorización explícita. B sigue siendo la salida para el criterio que requiere juicio. Se confirma A solo con aserciones, datos sintéticos y evidencia ligada al criterio. Se reprodujo el método Chromium/CDP histórico con Node 22 y Chrome instalado. Se conserva ese método y no hace falta Playwright. |
+| F04 | A. Dos sesiones nuevas de solo lectura sobre el diff exacto (2/4/3/5). B. Revisión humana completa (1/5/4/1). C. Un revisor automatizado (4/4/2/4). | A. B aporta juicio independiente cuando hay desacuerdo y se reserva para ese caso. Se confirma A con dos OK para cerrar o un ciclo para hallazgos compatibles. |
+| F05 | A. Estado operativo duradero, modo en docs/tanda.md y bandeja en panel (1/5/2/5). B. Estado solo en memoria de Node (4/3/1/3). C. Usar la cola de producto para todas las paradas (3/3/2/3). | A. C ya tiene resolución literal, pero mezclaría deuda operativa y decisiones de producto. Se confirma A y se conserva la cola para decisiones. |
+| F06 | A. Informe incremental determinista con una sección por ejecución (1/5/2/5). B. Narración de Codex (4/4/2/5). C. Solo stdout y última vista del panel (3/3/1/2). | A. B permite explicar matices, pero puede contar como cerrado un candidato. Se confirma A con estado observado e IDs reales. |
+| F08 | A. Una repetición con trazas y aviso si recupera (2/5/2/4). B. Detener en el primer fallo (1/5/1/2). C. Repetir hasta que pase (5/3/4/5). | A. B detecta inmediatamente la intermitencia, con intervención por fallos recuperables. Se confirma A con parada al segundo fallo y sin usar la espera de cuota. |
+
+F07 conserva la decisión humana. El ejecutor conserva los cambios encontrados para que el operador inspeccione el diff y el índice. No automatiza ningún cambio irreversible, push ni borrado.

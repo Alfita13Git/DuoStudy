@@ -59,7 +59,21 @@
       </div>
     </form>
     <p id="local-feedback" role="status" aria-live="polite" class="local-feedback" hidden></p>
+    <p id="local-finish" role="status" aria-live="polite" class="local-feedback" hidden></p>
   </section>
+
+  <div class="local-inbox">
+    <section class="card" aria-labelledby="local-pending-heading">
+      <h3 id="local-pending-heading">Pendientes de ti</h3>
+      <p id="local-pending-empty" class="local-note">No hay acciones pendientes.</p>
+      <ul id="local-pending-list" class="local-entry-list" hidden></ul>
+    </section>
+    <section class="card" aria-labelledby="local-flow-heading">
+      <h3 id="local-flow-heading">Decisiones tomadas por el flujo</h3>
+      <p id="local-flow-empty" class="local-note">Todavía no hay decisiones provisionales.</p>
+      <ul id="local-flow-list" class="local-entry-list" hidden></ul>
+    </section>
+  </div>
 
   <div class="local-options">
     <details id="local-settings-panel" class="card local-details">
@@ -67,6 +81,7 @@
       <form id="local-settings" class="local-form">
         <div class="local-settings-grid">
           <label class="local-field local-wide">Límite <select name="limit" required></select></label>
+          <label class="local-switch local-wide"><input type="checkbox" name="autonomous" role="switch"> Autónomo</label>
           <label class="local-field">Revisor
             <select name="reviewer">
               <option value="codex">Codex</option>
@@ -85,7 +100,11 @@
           <p id="local-model-help" class="local-note local-wide" role="status" hidden></p>
           <label class="local-field">Reintentos <input name="retries" type="number" min="0" max="3" step="1" required></label>
           <label class="local-field">Aceptación UI
-            <select name="uiAcceptance"><option value="manual">Manual</option><option value="delegada">Delegada</option></select>
+            <select name="uiAcceptance">
+              <option value="manual">Manual</option>
+              <option value="delegada">Delegada</option>
+              <option value="automática">Automática</option>
+            </select>
           </label>
           <label class="local-field">Aviso
             <select name="notice"><option value="no">No</option><option value="sí">Sí</option></select>

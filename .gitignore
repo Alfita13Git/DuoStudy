@@ -58,6 +58,8 @@ backups/
 # Archivos temporales, logs y configuración local de editores
 /revision.md
 /docs/roadmap.html
+/docs/pendientes.md
+/docs/informes/tanda-*.md
 /scripts/auto/logs/
 *.log
 *.tmp

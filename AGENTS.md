@@ -111,16 +111,19 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 - Implementar los módulos del roadmap dentro del límite autorizado en [docs/tanda.md](docs/tanda.md). La aceptación es delegada salvo cuando se exige la aceptación manual en navegador. Ese fichero es la única fuente de autorización de tanda.
 - Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
-- Decisiones reversibles: adoptar tu recomendación, marcarla «provisional» en `docs/decisions.md` y seguir.
+- Con «Autónomo: no», adoptar la recomendación reversible, marcarla «provisional» en `docs/decisions.md` y seguir.
 - Escalar al usuario las decisiones irreversibles o que afectan a varios módulos.
-- Cuota: reanudar solo con el reinicio ordinario. Los restablecimientos manuales los hago yo.
+- Cuota: reanudar con el reinicio ordinario. En modo autónomo, el ejecutor espera hasta seis veces en el mismo paso. Los restablecimientos manuales los hace el usuario.
 - Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
 - Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
 - Mantener `context.md` con las secciones fijas y en 100 líneas como máximo; el histórico va a `docs/log/`.
 
 ## Ejecución automática
 
-- Consulta [docs/tanda.md](docs/tanda.md). Registra los cambios de configuración de la tanda en un commit local.
+- Consulta [docs/tanda.md](docs/tanda.md) y la [operación de la tanda autónoma](docs/operacion-autonoma.md). Registra los cambios de configuración de la tanda en un commit local.
+- Con «Autónomo: sí», reporta las decisiones nuevas al ejecutor usando su propuesta estructurada. Solo el ejecutor escribe la cola y el registro. Los acuerdos reversibles pasan por tres lecturas nuevas con veto de riesgo.
+- Con «Aceptación UI: automática», incluye un guion por criterio según [frontend/e2e/README.md](frontend/e2e/README.md). El ejecutor prueba el candidato y guarda evidencia. Los criterios pendientes quedan en la bandeja.
+- En modo autónomo cierra solo tras dos revisiones independientes OK, con un ciclo de corrección si ambas detectan hallazgos. Registra la parada dura en la bandeja y espera confirmación humana explícita.
 - Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
 - Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. Codex usa `Modelo` y `Esfuerzo` de la tanda. Con `Esfuerzo: default` aplica el valor predeterminado de Codex.
 - Con `Aceptación UI: manual`, la tanda pausa los cambios de `frontend/` tras la fase 2. Prueba en navegador los criterios que muestra el ejecutor y, si se cumplen, reanuda en fase 3 con `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx`. Con `delegada`, Codex comprueba esos criterios.

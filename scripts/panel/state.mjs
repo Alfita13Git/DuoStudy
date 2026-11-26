@@ -2,17 +2,20 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readModuleRows } from '../roadmap/data.mjs';
+import { readModuleRows, tableRows } from '../roadmap/data.mjs';
 import { modelIdPattern, reasoningEfforts } from './models.mjs';
 
 const settingsFile = 'docs/tanda.md';
 const queueFile = 'docs/cola-decisiones.md';
 const ledgerFile = 'docs/decisions.md';
+const pendingFile = 'docs/pendientes.md';
+const ledgerFields = ['ID', 'Decisión (texto literal)', 'Estado', 'Fecha', 'Módulo', 'Fuente'];
+const pendingFields = ['ID', 'Módulo', 'Fase', 'Motivo', 'Acción', 'Estado'];
 const settingKeys = [
   ['limit', 'Límite'], ['reviewer', 'Revisor'], ['retries', 'Reintentos'], ['model', 'Modelo'],
   ['reasoningEffort', 'Esfuerzo'],
   ['uiAcceptance', 'Aceptación UI'], ['reviewPaths', 'Rutas con revisión'],
-  ['notice', 'Aviso'], ['reviewChat', 'Chat de revisión'],
+  ['notice', 'Aviso'], ['reviewChat', 'Chat de revisión'], ['autonomous', 'Autónomo'],
 ];
 const queueHeader = '| ID | Pregunta | Recomendación | Bloquea | Estado |';
 const ledgerHeader = '| ID | Decisión (texto literal) | Estado | Fecha | Módulo | Fuente |';
@@ -49,7 +52,9 @@ export function readModules(root) {
 }
 
 export function readSettings(root) {
-  const defaults = { uiAcceptance: 'manual', notice: 'no', reviewChat: 'chatgpt', reasoningEffort: 'default' };
+  const defaults = {
+    uiAcceptance: 'manual', notice: 'no', reviewChat: 'chatgpt', reasoningEffort: 'default', autonomous: 'no',
+  };
   const keys = new Map(settingKeys.map(([key, title]) => [title, key]));
   const visited = new Set();
   for (const line of read(root, settingsFile).replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
@@ -83,7 +88,8 @@ function validateSettings(config, modules, catalog, saved) {
   if (selectedModel && config.reasoningEffort !== 'default' && !selectedModel.efforts.includes(config.reasoningEffort)) {
     throw new PanelError('El modelo seleccionado no admite ese esfuerzo de razonamiento.');
   }
-  if (!['manual', 'delegada'].includes(config.uiAcceptance)) throw new PanelError('Aceptación UI inválida.');
+  if (!['manual', 'delegada', 'automática'].includes(config.uiAcceptance)) throw new PanelError('Aceptación UI inválida.');
+  if (!['sí', 'no'].includes(config.autonomous)) throw new PanelError('Autónomo debe ser «sí» o «no».');
   if (!['sí', 'no'].includes(config.notice)) throw new PanelError('Aviso debe ser «sí» o «no».');
   if (!['chatgpt', 'claude'].includes(config.reviewChat)) throw new PanelError('Chat de revisión inválido.');
   if (typeof config.reviewPaths !== 'string' || config.reviewPaths.length > 4096) {
@@ -156,6 +162,21 @@ function getQueue(root) {
 
 export function readDecisions(root) {
   return getQueue(root).rows.map(({ entry }) => entry);
+}
+
+export function readFlowDecisions(root) {
+  const rows = tableRows(read(root, ledgerFile), ledgerFields);
+  if (!rows) throw new PanelError('Tabla inválida en ' + ledgerFile + '.');
+  return rows.filter(([, , state]) => state.toLowerCase() === 'provisional (auto)')
+    .map(([id, text, , date, module, source]) => ({ id, text, date, module, source }));
+}
+
+export function readPending(root) {
+  if (!existsSync(join(root, pendingFile))) return [];
+  const rows = tableRows(read(root, pendingFile), pendingFields);
+  if (!rows) throw new PanelError('Tabla inválida en ' + pendingFile + '.');
+  return rows.filter(([, , , , , state]) => state.toLowerCase() === 'pendiente')
+    .map(([id, module, phase, reason, action]) => ({ id, module, phase, reason, action }));
 }
 
 function ledgerCell(text) {

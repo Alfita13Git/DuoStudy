@@ -53,7 +53,7 @@ a { color: var(--green-ink); text-underline-offset: .2em; }
   font-weight: 800;
   cursor: pointer;
 }
-.auto-refresh input {
+input[role="switch"] {
   appearance: none;
   display: grid;
   align-items: center;
@@ -67,15 +67,15 @@ a { color: var(--green-ink); text-underline-offset: .2em; }
   background: var(--pale);
   cursor: inherit;
 }
-.auto-refresh input::before {
+input[role="switch"]::before {
   content: '';
   width: 14px;
   height: 14px;
   border-radius: 50%;
   background: var(--muted);
 }
-.auto-refresh input:checked { background: var(--green-ink); border-color: var(--green-ink); }
-.auto-refresh input:checked::before { justify-self: end; background: var(--paper); }
+input[role="switch"]:checked { background: var(--green-ink); border-color: var(--green-ink); }
+input[role="switch"]:checked::before { justify-self: end; background: var(--paper); }
 .skip-link { position: absolute; top: -6rem; left: 1rem; z-index: 10; padding: 12px; background: var(--paper); }
 .skip-link:focus { top: 1rem; }
 main { padding-block: 32px 58px; }

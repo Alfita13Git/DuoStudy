@@ -21,6 +21,8 @@
   let requestId = 0;
   let settingsEdited = false;
   let failureId = '';
+  let lastFinishedJob = null;
+  let inboxSignature = '';
   const phaseGuides = [
     'la ficha y el alcance',
     'los cambios y el resultado de las comprobaciones',
@@ -152,8 +154,12 @@
   }
 
   function pendingAcceptance(run) {
-    return run?.fase === 3 && run?.estado === 'parado' && !run.commit &&
-      run.motivo === 'pendiente de aceptación en navegador';
+    return run?.estado === 'parado' && (run.parada_dura === 'aceptacion_humana' ||
+      (run.fase === 3 && !run.commit && run.motivo === 'pendiente de aceptación en navegador'));
+  }
+
+  function canReportFailure(run) {
+    return pendingAcceptance(run) && run.fase === 3 && !run.commit;
   }
 
   function limitedModules() {
@@ -195,6 +201,11 @@
       'Consulta el registro de la fase en scripts/auto/logs/. Corrige el error indicado y pulsa «Lanzar / Reanudar».';
   }
 
+  function selectedRun() {
+    const id = target.value || limitedModules().find(({id}) => state.runs[id]?.estado !== 'hecho')?.id;
+    return state.runs[id];
+  }
+
   function renderRun() {
     const job = state.job;
     const modules = limitedModules();
@@ -211,14 +222,30 @@
     let reason = '';
     let fix = '';
     if (job?.active) {
-      jobPill(job.stopping ? 'Deteniendo' : 'En ejecución', job.stopping ? 'paused' : 'active');
-      const runningId = job.id || modules.find(entry => state.runs[entry.id]?.estado === 'en curso')?.id;
-      const runningPhase = state.runs[runningId]?.fase;
+      const runningId = job.id || modules.find(({id}) => state.runs[id]?.reintento)?.id ||
+        modules.find(({id}) => state.runs[id]?.estado === 'en curso')?.id;
+      const runningRun = state.runs[runningId];
+      const runningPhase = runningRun?.fase;
+      const wait = runningRun?.reintento;
+      jobPill(job.stopping ? 'Deteniendo' : wait ? 'En espera' : 'En ejecución', job.stopping || wait ? 'paused' : 'active');
       const running = runningId ? runningId + (runningPhase ? ' · fase ' + runningPhase : '') : 'Tanda en ejecución';
       next = running + (job.stopping ? ' · parada solicitada' : ' · en curso');
       reason = job.stopping ? 'El ejecutor espera a que termine la operación actual antes de guardar el punto de control.'
         : 'El ejecutor todavía está trabajando.';
       fix = job.stopping ? 'Espera a que el panel muestre la parada.' : 'Espera a que termine. Si quieres detenerla, pulsa «Parar».';
+      if (wait && !job.stopping) {
+        const when = new Date(wait.hasta);
+        const resumeAt = Number.isFinite(when.getTime()) ? new Intl.DateTimeFormat('es-ES', {
+          dateStyle: 'short', timeStyle: 'short'
+        }).format(when) : '';
+        next = running + ' · reintento ' + wait.intento + ' de ' + wait.maximo;
+        reason = wait.motivo;
+        fix = resumeAt ? 'El ejecutor reintentará el ' + resumeAt + '.' : 'El ejecutor reintentará automáticamente.';
+      }
+    } else if (state.locked) {
+      jobPill('En ejecución', 'active');
+      next = 'La tanda sigue en ejecución.';
+      reason = 'El ejecutor tiene el control del repositorio.';
     } else if (phase) {
       jobPill('Parada a petición', 'paused');
       next = id + ' parado tras la fase ' + phase + ' (a petición).';
@@ -227,8 +254,9 @@
     } else if (pendingAcceptance(run)) {
       jobPill('Aceptación de interfaz', 'pending');
       next = id + ' espera tu aceptación.';
-      reason = 'Pendiente de aceptación en navegador.';
-      fix = 'Prueba los criterios de la ficha. Si se cumplen, pulsa «Aceptar». Si algo falla, usa «Hay un fallo».';
+      const pending = state.pending.find(entry => entry.id === run.pendiente_id);
+      reason = pending?.reason || 'Pendiente de aceptación en navegador.';
+      fix = pending?.action || 'Prueba los criterios de la ficha. Si se cumplen, pulsa «Aceptar». Si algo falla, usa «Hay un fallo».';
     } else if (review && (run?.estado !== 'parado' || /revisión manual pendiente|quedan hallazgos/iu.test(run.motivo))) {
       jobPill('Revisión manual', 'pending');
       next = id + ' espera la revisión manual.';
@@ -236,10 +264,11 @@
       fix = review.ready ? 'Pega y guarda el resultado en «Revisión manual» y pulsa «Lanzar / Reanudar».'
         : 'Pulsa «Preparar revisión». Pega y guarda la respuesta del chat. Después pulsa «Lanzar / Reanudar».';
     } else if (run?.estado === 'parado') {
+      const pending = state.pending.find(entry => entry.id === run.pendiente_id);
       jobPill('Parada', 'paused');
       next = id + ' parado' + (run.fase ? ' en la fase ' + run.fase : '') + '.';
-      reason = run.motivo || 'El ejecutor no registró el motivo de la parada.';
-      fix = recoveryFor(reason);
+      reason = pending?.reason || run.motivo || 'El ejecutor no registró el motivo de la parada.';
+      fix = pending?.action || recoveryFor(reason);
     } else if (job?.exitCode && (!target.value || job.id === id)) {
       jobPill('Error al ejecutar', 'paused');
       next = 'La tanda terminó con un error.';
@@ -276,21 +305,24 @@
 
   function renderControls() {
     const running = Boolean(state?.job?.active);
-    const locked = !state || busy || running;
+    const locked = !state || busy || running || state.locked;
     const id = acceptanceModule();
     const review = chosenReview();
     const decision = chosenDecision();
     const reviewChat = state?.settings.reviewChat === 'claude' ? 'Claude' : 'ChatGPT';
     const useAnswer = decisionForm.elements.choice.value === 'respuesta';
-    const noteCanBeSaved = !locked && failureId && pendingAcceptance(state.runs[failureId]);
+    const noteCanBeSaved = !locked && failureId && canReportFailure(state.runs[failureId]);
 
     target.disabled = locked;
     if (!target.value) stopAt.value = '';
     stopAt.disabled = locked || !target.value;
-    get('start').disabled = locked;
+    get('start').disabled = locked || Boolean(selectedRun()?.parada_dura);
     get('stop').disabled = !running || state.job.stopping || busy;
     get('accept').disabled = locked || !id;
-    get('fail').disabled = locked || !id;
+    get('fail').disabled = locked || !id || !canReportFailure(state.runs[id]);
+    for (const button of get('pending-list').querySelectorAll('button')) {
+      button.disabled = locked || button.dataset.ready !== 'sí';
+    }
     if (id) {
       get('accept').setAttribute('aria-label', 'Aceptar ' + id);
       get('fail').setAttribute('aria-label', 'Hay un fallo en ' + id);
@@ -303,11 +335,11 @@
     decisionForm.querySelector('[type=submit]').disabled = locked || !decision ||
       (!useAnswer && !decision.recommendation);
     reviewForm.querySelector('[type=submit]').disabled = locked || !review?.ready;
-    get('prepare').disabled = locked || !review;
+    get('prepare').disabled = locked || !review || Boolean(review.error);
     const stage = review?.stage || '';
-    setText(get('review-help'), review?.ready
+    setText(get('review-help'), review?.error || (review?.ready
       ? 'El paquete está listo. Pega el resultado del chat y guárdalo.'
-      : 'Se copia el prompt y se abre ' + reviewChat + (stage.toLowerCase().includes('verif') ? ' para la verificación.' : '.'));
+      : 'Se copia el prompt y se abre ' + reviewChat + (stage.toLowerCase().includes('verif') ? ' para la verificación.' : '.')));
     get('answer').hidden = !useAnswer;
     decisionForm.elements.answer.required = useAnswer;
     get('decision-detail').hidden = !decision;
@@ -344,7 +376,8 @@
     if (!settingsEdited) {
       for (const [key, value] of Object.entries(state.settings)) {
         const field = settingsForm.elements.namedItem(key);
-        if (field && field !== modelSelect && field !== effortSelect) field.value = value ?? '';
+        if (key === 'autonomous') field.checked = value === 'sí';
+        else if (field && field !== modelSelect && field !== effortSelect) field.value = value ?? '';
       }
     }
     renderModelSettings(settingsEdited ? modelSelect.value : (state.settings.model || ''),
@@ -357,8 +390,87 @@
     options(reviewForm.elements.id, state.reviews.map(review => [review.id, review.id +
       (review.stage?.toLowerCase().includes('verif') ? ' · verificación' : '')]), 'Selecciona un módulo', state.reviews[0]?.id);
     updateDrafts();
+    renderInbox();
+    renderFinish();
     renderRun();
     renderControls();
+  }
+
+  function rowList(name, entries, makeRow) {
+    const list = get(name + '-list');
+    get(name + '-empty').hidden = entries.length > 0;
+    list.hidden = entries.length === 0;
+    list.replaceChildren(...entries.map(makeRow));
+  }
+
+  function rowText(row, tag, text, className) {
+    if (!text) return;
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.textContent = text;
+    row.append(node);
+  }
+
+  function renderInbox() {
+    const resumable = limitedModules().filter(({id}) => state.runs[id]?.parada_dura &&
+      state.runs[id].parada_dura !== 'aceptacion_humana').map(({id}) => id);
+    const manual = state.settings.reviewer === 'manual' && state.settings.autonomous !== 'sí';
+    const signature = JSON.stringify([state.pending, state.flowDecisions, resumable, manual, state.reviews]);
+    if (signature === inboxSignature) return;
+    inboxSignature = signature;
+    rowList('pending', state.pending, entry => {
+      const row = document.createElement('li');
+      rowText(row, 'strong', [entry.module !== '—' ? entry.module : 'Tanda', entry.phase !== '—' ? 'fase ' + entry.phase : '', entry.id]
+        .filter(Boolean).join(' · '));
+      rowText(row, 'p', entry.reason);
+      rowText(row, 'p', entry.action, 'local-note');
+      if (resumable.includes(entry.module) && state.runs[entry.module].pendiente_id === entry.id) {
+        const code = state.runs[entry.module].parada_dura;
+        const requiresReview = ['revision_desacuerdo', 'hallazgos_persistentes'].includes(code);
+        const review = state.reviews.find(({id}) => id === entry.module);
+        const ready = !requiresReview || Boolean(review?.resultReady);
+        if (!ready) {
+          const instruction = manual ? review?.error || (review?.stage === 'verificacion'
+            ? 'Prepara el paquete del rango actual y guarda un dictamen de verificación OK.'
+            : 'Prepara el paquete del rango actual y guarda el dictamen manual.')
+            : 'En Ajustes, desactiva Autónomo y selecciona Revisor manual.';
+          rowText(row, 'p', instruction, 'local-note');
+        }
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'local-button';
+        button.dataset.ready = ready ? 'sí' : 'no';
+        button.textContent = 'Confirmar y reanudar ' + entry.module;
+        button.addEventListener('click', () => act('resolve-stop', {id: entry.module}));
+        row.append(button);
+      }
+      return row;
+    });
+    rowList('flow', state.flowDecisions, entry => {
+      const row = document.createElement('li');
+      rowText(row, 'strong', [entry.id, entry.module, entry.date].filter(Boolean).join(' · '));
+      rowText(row, 'p', entry.text);
+      rowText(row, 'p', entry.source, 'local-note');
+      return row;
+    });
+  }
+
+  function renderFinish() {
+    const {job} = state;
+    const node = get('finish');
+    const finished = job && !job.active && !state.locked;
+    node.hidden = !finished;
+    if (!finished) return;
+    const outcome = job.status === 'interrumpida' ? 'Tanda interrumpida.' :
+      job.status === 'pausa solicitada' ? 'Tanda pausada.' :
+      job.status === 'completada' ? 'Tanda finalizada.' : 'Tanda detenida.';
+    const details = [...new Set([outcome, job.message, job.report].filter(Boolean))].join(' ');
+    setText(node, details);
+    if (lastFinishedJob === job.uuid) return;
+    lastFinishedJob = job.uuid;
+    if (state.settings.notice === 'sí' && document.hidden && window.Notification?.permission === 'granted') {
+      try { new Notification(outcome, {body: job.report || job.message}); } catch {}
+    }
   }
 
   async function refresh() {
@@ -461,7 +573,9 @@
   });
 
   function values(form) {
-    return Object.fromEntries(new FormData(form));
+    const raw = Object.fromEntries(new FormData(form));
+    if (form === settingsForm) raw.autonomous = form.elements.autonomous.checked ? 'sí' : 'no';
+    return raw;
   }
 
   settingsForm.addEventListener('input', () => { settingsEdited = true; });

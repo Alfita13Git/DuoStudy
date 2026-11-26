@@ -1,13 +1,14 @@
-import { execFileSync, spawn } from 'node:child_process';
-import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PanelError, atomicWrite, exactFields, readDecisions, readModules, readRuns, readSettings,
-  resolveDecision, saveSettings } from './state.mjs';
-import { prepareReview, reviewTargets, saveReview } from './review.mjs';
+  readFlowDecisions, readPending, resolveDecision, saveSettings } from './state.mjs';
+import { isReviewStop, prepareReview, reviewTargets, saveReview } from './review.mjs';
 import { createModelCatalog } from './models.mjs';
+import { executorLocked, jobFiles, jobState, startJob } from './jobs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -19,8 +20,7 @@ const origin = 'http://' + host;
 const token = randomBytes(32).toString('hex');
 const tokenBytes = Buffer.from(token);
 const maxBody = 128 * 1024;
-const actions = new Set(['settings', 'start', 'stop', 'accept', 'fail', 'decision', 'prepare-review', 'review-result']);
-let job = null;
+const actions = new Set(['settings', 'start', 'stop', 'accept', 'fail', 'decision', 'prepare-review', 'review-result', 'resolve-stop']);
 let actionBusy = false;
 
 function send(response, status, body, type = 'application/json; charset=utf-8') {
@@ -86,55 +86,13 @@ function moduleInBatch(id, modules, settings) {
 }
 
 function awaitingUI(run) {
-  return run?.fase === 3 && run.estado === 'parado' && run.motivo === 'pendiente de aceptación en navegador' && !run.commit;
+  return run?.estado === 'parado' && (run.parada_dura === 'aceptacion_humana' ||
+    (run.fase === 3 && run.motivo === 'pendiente de aceptación en navegador' && !run.commit));
 }
 
 function assertIdle() {
-  if (job?.active || actionBusy) throw new PanelError('Hay una tanda o una acción en curso.');
-  const lock = join(logDir, 'tanda.lock');
-  try {
-    closeSync(openSync(lock, 'r'));
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw new PanelError('El ejecutor tiene bloqueada la tanda.');
-  }
-}
-
-function jobState() {
-  if (!job) return null;
-  const { active, stopping, id, exitCode, message } = job;
-  return { active, stopping, id, exitCode, message };
-}
-
-function startJob(args, id = null, note = null) {
-  const uuid = randomUUID();
-  const marker = join(logDir, 'panel-' + uuid);
-  const state = { active: true, stopping: false, id, exitCode: null, message: 'Tanda iniciada.', marker };
-  mkdirSync(logDir, { recursive: true });
-  if (note !== null) atomicWrite(marker + '.fallo.txt', note);
-  try {
-    const child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', 'scripts/auto/tanda.ps1', ...args], {
-      cwd: root, env: { ...process.env, DUOSTUDY_PANEL_JOB: uuid }, shell: false,
-      stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true,
-    });
-    job = state;
-    const receive = (chunk) => { state.message = (state.message + '\n' + chunk).slice(-4000).trim(); };
-    child.stdout.setEncoding('utf8').on('data', receive);
-    child.stderr.setEncoding('utf8').on('data', receive);
-    child.once('error', (error) => receive('Error al iniciar PowerShell: ' + error.message));
-    child.once('close', (code) => {
-      state.active = false;
-      state.stopping = false;
-      state.exitCode = code ?? 1;
-      for (const extension of ['.stop', '.fallo.txt']) {
-        try { rmSync(marker + extension, { force: true }); }
-        catch (error) { receive('Error al retirar el control de la tanda: ' + error.message); }
-      }
-    });
-  } catch (error) {
-    if (note !== null) rmSync(marker + '.fallo.txt', { force: true });
-    throw error;
-  }
-  return note === null ? 'Tanda iniciada.' : 'Registrando el fallo de navegador.';
+  const locked = executorLocked(logDir);
+  if (locked || jobState(logDir, locked)?.active || actionBusy) throw new PanelError('Hay una tanda o una acción en curso.');
 }
 
 async function stateData() {
@@ -142,8 +100,12 @@ async function stateData() {
   const modules = readModules(root);
   const settings = readSettings(root);
   const runs = readRuns(root, modules);
-  return { settings, modules, runs, decisions: readDecisions(root), reviews: reviewTargets(root, runs, settings), job: jobState(),
-    modelCatalog };
+  const locked = executorLocked(logDir);
+  return {
+    settings, modules, runs, locked, job: jobState(logDir, locked), modelCatalog,
+    decisions: readDecisions(root), flowDecisions: readFlowDecisions(root), pending: readPending(root),
+    reviews: reviewTargets(root, runs, settings),
+  };
 }
 
 function refresh(message) {
@@ -158,10 +120,10 @@ function refresh(message) {
 async function doAction(action, data) {
   if (action === 'stop') {
     exactFields(data, []);
+    const job = jobState(logDir);
     if (!job?.active) throw new PanelError('No hay una tanda iniciada desde este panel.');
     if (job.stopping) return 'La solicitud de parada sigue en curso.';
-    atomicWrite(job.marker + '.stop', 'Parada solicitada desde el panel.');
-    job.stopping = true;
+    atomicWrite(jobFiles(logDir, job.uuid).stop, 'Parada solicitada desde el panel.');
     return 'Parada solicitada. El ejecutor terminará la operación en curso y guardará el punto de control.';
   }
 
@@ -187,17 +149,34 @@ async function doAction(action, data) {
       }
       args.push('-HastaFase', String(data.hastaFase));
     }
-    return startJob(args, data.id);
+    const runs = readRuns(root, modules);
+    const limit = modules.findIndex(({ id }) => id === settings.limit);
+    const first = data.id || modules.slice(0, limit + 1).find(({ id }) => runs[id]?.estado !== 'hecho')?.id;
+    if (runs[first]?.parada_dura) throw new PanelError('Atiende la parada en «Pendientes de ti» antes de continuar.');
+    return startJob(root, logDir, args, data.id);
   }
   exactFields(data, action === 'fail' ? ['id', 'note'] : action === 'review-result' ? ['id', 'result'] : ['id']);
   moduleInBatch(data.id, modules, settings);
+  if (action === 'resolve-stop') {
+    const run = readRuns(root, modules)[data.id];
+    if (!run?.parada_dura || run.parada_dura === 'aceptacion_humana' ||
+      !readPending(root).some(({ id, module }) => id === run.pendiente_id && module === data.id)) {
+      throw new PanelError('El módulo no tiene una parada que se pueda confirmar desde aquí.');
+    }
+    if (isReviewStop(run) && !reviewTargets(root, { [data.id]: run }, settings)[0]?.resultReady) {
+      throw new PanelError('Guarda el dictamen manual del rango revisado antes de confirmar la resolución.');
+    }
+    return startJob(root, logDir, ['-Modulo', data.id, '-ResolverParada'], data.id);
+  }
   if (action === 'accept' || action === 'fail') {
-    if (!awaitingUI(readRuns(root, modules)[data.id])) throw new PanelError('El módulo no espera aceptación en navegador.');
-    if (action === 'accept') return startJob(['-Aceptar', data.id], data.id);
+    const run = readRuns(root, modules)[data.id];
+    if (!awaitingUI(run)) throw new PanelError('El módulo no espera aceptación en navegador.');
+    if (action === 'accept') return startJob(root, logDir, ['-Aceptar', data.id], data.id);
+    if (run.fase !== 3 || run.commit) throw new PanelError('Registra el resultado con la acción indicada en «Pendientes de ti».');
     if (typeof data.note !== 'string' || !data.note.trim() || data.note.length > 2000 || /\u0000/u.test(data.note)) {
       throw new PanelError('Escribe una nota de entre 1 y 2000 caracteres.');
     }
-    return startJob(['-Fallo', data.id], data.id, data.note);
+    return startJob(root, logDir, ['-Fallo', data.id], data.id, data.note);
   }
   if (action === 'review-result') {
     return refresh(saveReview(root, data.id, data.result, settings));

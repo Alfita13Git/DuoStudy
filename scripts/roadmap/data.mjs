@@ -32,10 +32,10 @@ function plain(value) {
 function fields(line) {
   const stripped = line.trim();
   if (!stripped.startsWith('|') || !stripped.endsWith('|')) return null;
-  return stripped.slice(1, -1).split(/(?<!\\)\|/u).map(plain);
+  return Array.from(stripped.slice(1).matchAll(/((?:\\.|[^|\\])*)\|/gu), (match) => plain(match[1]));
 }
 
-function tableRows(markdown, header) {
+export function tableRows(markdown, header) {
   if (markdown === null) return null;
   const lines = markdown.split('\n');
   const index = lines.findIndex((line) => fields(line)?.join('|') === header.join('|'));
@@ -113,12 +113,14 @@ function readRun(root, id) {
     fase: Number.isInteger(record.fase) && record.fase >= 1 && record.fase <= 5 ? record.fase : null,
     estado: states.has(record.estado) ? record.estado : null,
     motivo,
-    aceptacion_pendiente: record.fase === 3 && record.estado === 'parado' &&
-      motivo?.toLowerCase() === 'pendiente de aceptación en navegador',
+    aceptacion_pendiente: record.estado === 'parado' && (
+      record.parada_dura === 'aceptacion_humana' || (record.fase === 3 &&
+      motivo?.toLowerCase() === 'pendiente de aceptación en navegador')),
     commit: typeof record.commit === 'string' && hashId.test(record.commit) ? record.commit : null,
     pruebas: testStates.has(record.pruebas) ? record.pruebas : null,
     revision: reviewStates.has(record.revision) ? record.revision : null,
     revision_forzada: record.revision_forzada === true,
+    candidato_autonomo: record.candidato_autonomo === true,
     actualizado: typeof record.actualizado === 'string' && validDate(record.actualizado.slice(0, 10))
       && Number.isFinite(Date.parse(record.actualizado)) ? record.actualizado : null,
   };
@@ -349,6 +351,7 @@ function readBatch(settings, modules) {
     limit: limitIndex < 0 ? null : configuredLimit,
     reviewer: ['codex', 'claude', 'manual'].includes(reviewer) ? reviewer : null,
     retries: /^\d+$/u.test(retryCount ?? '') ? Number(retryCount) : null,
+    autonomous: value('Autónomo') === 'sí' ? 'Sí' : 'No',
     state,
     reason: stopped ? stopped.run.motivo ?? null : null,
     blockedModule: stopped?.id ?? null,
@@ -436,7 +439,9 @@ export function readRoadmap(root, pause = null) {
     const committedRun = resolveCommit(history, run?.commit);
     const acceptedPhase = (run?.fase ?? 0) > 3;
     let accepted = null;
-    if (state === 'hecho' || (acceptedPhase && committedRun)) accepted = true;
+    if (state === 'hecho') accepted = true;
+    else if (run?.candidato_autonomo) accepted = false;
+    else if (acceptedPhase && committedRun) accepted = true;
     else if (state !== null && !acceptedPhase) accepted = false;
 
     if (committedRun) declaredCommits.get(committedRun.hash).add(id);
