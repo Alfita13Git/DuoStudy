@@ -44,7 +44,18 @@ function Write-Text($Path, [string]$Content) {
     [void][IO.Directory]::CreateDirectory($parent)
     $tempPath = Join-Path $parent ([IO.Path]::GetRandomFileName() + '.tmp')
     [IO.File]::WriteAllText($tempPath, $Content, $utf8)
-    [IO.File]::Move($tempPath, $Path, $true)
+    $delays = @(20, 50, 100, 200, 400)
+    for ($attempt = 0; ; $attempt++) {
+        try {
+            [IO.File]::Move($tempPath, $Path, $true)
+            return
+        } catch {
+            $cause = $_.Exception.GetBaseException()
+            $code = $cause.HResult -band 0xffff
+            if ($attempt -ge $delays.Count -or $code -notin @(5, 32, 33)) { throw }
+            Start-Sleep -Milliseconds $delays[$attempt]
+        }
+    }
 }
 
 function Assert-PanelRunning {
