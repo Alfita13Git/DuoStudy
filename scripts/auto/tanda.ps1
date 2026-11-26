@@ -163,10 +163,16 @@ function Assert-Resume {
         $control = @('docs/tanda.md') + $operatorFiles
         $manualScope = @($ficha) + $journal.scope
         $manualFix = $run.fase -eq 5 -and $journal.correction -eq 'con hallazgos' -and $reviewer -eq 'manual'
+        $beforePreparation = $run.estado -eq 'parado' -and $run.fase -eq 1 -and
+            !$run.commit -and !$journal.base -and !$journal.scope -and !$journal.snapshot
         foreach ($commit in (Invoke-Git rev-list --reverse $range)) {
             $paths = @(Get-CommitPaths $commit)
             if (!($paths | Where-Object { $_ -notin $control })) { continue }
             $subject = Invoke-Git show -s '--format=%s' $commit
+            if ($beforePreparation -and $subject -cmatch '^Docs: ' -and
+                !($paths | Where-Object { $_ -cnotin @('AGENTS.md', 'scripts/auto/tanda.ps1') -and $_ -cnotlike 'scripts/panel/*' })) {
+                continue
+            }
             if (!$manualFix -or $subject -cnotmatch ('^' + $id + ': ') -or
                 ($paths | Where-Object { $_ -notin $manualScope })) {
                 throw "Cambios ajenos al punto de control en el commit $commit."
@@ -190,6 +196,7 @@ function Assert-Resume {
 function Get-CodexArgs($Phase, $OutputPath, $Prompt) {
     $sandbox = if ($Phase -eq 4) { 'read-only' } else { 'workspace-write' }
     $arguments = @('exec', '-C', $repo, '--sandbox', $sandbox, '-m', $model, '-o', $OutputPath)
+    if ($effort -ne 'default') { $arguments += @('-c', ('model_reasoning_effort="{0}"' -f $effort)) }
     if ($Phase -eq 4) { $arguments += '--ephemeral' }
     $arguments + $Prompt
 }
@@ -776,7 +783,7 @@ $roadmapStopModule = $null
 try {
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
     $fields = @{}
-    $known = @('Límite', 'Revisor', 'Reintentos', 'Modelo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
+    $known = @('Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
     foreach ($line in ($tanda -split '\r?\n')) {
         if (!$line.Trim()) { continue }
         if ($line -notmatch '^([^:]+):\s*(.*?)\s*$') { throw "Línea inválida en docs/tanda.md: $line" }
@@ -787,6 +794,7 @@ try {
     $limit = $fields['Límite']
     $reviewer = $fields['Revisor']
     $model = $fields['Modelo']
+    $effort = $fields['Esfuerzo'] ?? 'default'
     $uiMode = $fields['Aceptación UI'] ?? 'manual'
     if ($limit -cnotmatch '^M[0-9]{2}$' -or $reviewer -cnotin @('codex', 'claude', 'manual') -or $fields['Reintentos'] -cnotmatch '^[0-3]$') {
         throw 'Formato inválido en docs/tanda.md. Se requieren Límite, Revisor y Reintentos entre 0 y 3.'
@@ -794,6 +802,9 @@ try {
     if (($fields['Aviso'] ?? 'no') -cnotin @('sí', 'no')) { throw '«Aviso» debe ser sí o no.' }
     if (($fields['Chat de revisión'] ?? 'chatgpt') -cnotin @('chatgpt', 'claude')) { throw '«Chat de revisión» debe ser chatgpt o claude.' }
     if ($model -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]*$') { throw 'Configura un identificador válido en «Modelo» de docs/tanda.md.' }
+    if ($effort -cnotin @('default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')) {
+        throw '«Esfuerzo» debe ser default, none, minimal, low, medium, high, xhigh, max o ultra.'
+    }
     if ($uiMode -cnotin @('manual', 'delegada')) { throw '«Aceptación UI» debe ser manual o delegada.' }
     $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
     if (!$reviewPaths.Count -or @($reviewPaths | Where-Object { !$_ -or $_ -match '^/|:|(?:^|/)\.\.(?:/|$)' }).Count) {

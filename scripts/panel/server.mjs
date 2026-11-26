@@ -7,9 +7,11 @@ import { fileURLToPath } from 'node:url';
 import { PanelError, atomicWrite, exactFields, readDecisions, readModules, readRuns, readSettings,
   resolveDecision, saveSettings } from './state.mjs';
 import { prepareReview, reviewTargets, saveReview } from './review.mjs';
+import { createModelCatalog } from './models.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
+const getModelCatalog = createModelCatalog(root);
 const logDir = join(root, 'scripts/auto/logs');
 const port = 4317;
 const host = '127.0.0.1:' + port;
@@ -135,11 +137,13 @@ function startJob(args, id = null, note = null) {
   return note === null ? 'Tanda iniciada.' : 'Registrando el fallo de navegador.';
 }
 
-function stateData() {
+async function stateData() {
+  const modelCatalog = await getModelCatalog();
   const modules = readModules(root);
   const settings = readSettings(root);
   const runs = readRuns(root, modules);
-  return { settings, modules, runs, decisions: readDecisions(root), reviews: reviewTargets(root, runs, settings), job: jobState() };
+  return { settings, modules, runs, decisions: readDecisions(root), reviews: reviewTargets(root, runs, settings), job: jobState(),
+    modelCatalog };
 }
 
 function refresh(message) {
@@ -164,7 +168,11 @@ async function doAction(action, data) {
   assertIdle();
   if (action === 'decision') return refresh(resolveDecision(root, data));
   const modules = readModules(root);
-  if (action === 'settings') return refresh(saveSettings(root, data, modules));
+  if (action === 'settings') {
+    const catalog = await getModelCatalog();
+    assertIdle();
+    return refresh(saveSettings(root, data, modules, catalog));
+  }
   const settings = readSettings(root);
   if (action === 'start') {
     exactFields(data, [], ['id', 'hastaFase']);
@@ -225,7 +233,7 @@ const server = createServer(async (request, response) => {
     }
     if ((request.method === 'GET' && action === 'state') || (request.method === 'POST' && actions.has(action))) {
       if (!authenticate(request)) return send(response, 403, { message: 'Token inválido.' });
-      if (request.method === 'GET') return send(response, 200, stateData());
+      if (request.method === 'GET') return send(response, 200, await stateData());
       const data = await readJSON(request);
       const message = await doAction(action, data);
       return send(response, 200, { message });

@@ -3,12 +3,14 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readModuleRows } from '../roadmap/data.mjs';
+import { modelIdPattern, reasoningEfforts } from './models.mjs';
 
 const settingsFile = 'docs/tanda.md';
 const queueFile = 'docs/cola-decisiones.md';
 const ledgerFile = 'docs/decisions.md';
 const settingKeys = [
   ['limit', 'Límite'], ['reviewer', 'Revisor'], ['retries', 'Reintentos'], ['model', 'Modelo'],
+  ['reasoningEffort', 'Esfuerzo'],
   ['uiAcceptance', 'Aceptación UI'], ['reviewPaths', 'Rutas con revisión'],
   ['notice', 'Aviso'], ['reviewChat', 'Chat de revisión'],
 ];
@@ -47,7 +49,7 @@ export function readModules(root) {
 }
 
 export function readSettings(root) {
-  const defaults = { uiAcceptance: 'manual', notice: 'no', reviewChat: 'chatgpt' };
+  const defaults = { uiAcceptance: 'manual', notice: 'no', reviewChat: 'chatgpt', reasoningEffort: 'default' };
   const keys = new Map(settingKeys.map(([key, title]) => [title, key]));
   const visited = new Set();
   for (const line of read(root, settingsFile).replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
@@ -61,15 +63,25 @@ export function readSettings(root) {
   return defaults;
 }
 
-function validateSettings(config, modules) {
+function validateSettings(config, modules, catalog, saved) {
   exactFields(config, settingKeys.map(([key]) => key));
   if (!modules.some(({ id }) => id === config.limit)) throw new PanelError('Límite debe ser un módulo del roadmap.');
   if (!['codex', 'claude', 'manual'].includes(config.reviewer)) throw new PanelError('Revisor inválido.');
   if (!Number.isInteger(config.retries) || config.retries < 0 || config.retries > 3) {
     throw new PanelError('Reintentos debe ser un entero entre 0 y 3.');
   }
-  if (typeof config.model !== 'string' || config.model.length > 120 || !/^[A-Za-z0-9][A-Za-z0-9._:/-]*$/u.test(config.model)) {
+  if (typeof config.model !== 'string' || !modelIdPattern.test(config.model)) {
     throw new PanelError('Modelo debe ser un identificador de Codex.');
+  }
+  if (config.reasoningEffort !== 'default' && !reasoningEfforts.includes(config.reasoningEffort)) {
+    throw new PanelError('Esfuerzo de razonamiento inválido.');
+  }
+  const selectedModel = catalog.models.find(({ id }) => id === config.model);
+  if (!selectedModel && (config.model !== saved.model || config.reasoningEffort !== saved.reasoningEffort)) {
+    throw new PanelError(catalog.error ?? 'Selecciona un modelo del catálogo de Codex.');
+  }
+  if (selectedModel && config.reasoningEffort !== 'default' && !selectedModel.efforts.includes(config.reasoningEffort)) {
+    throw new PanelError('El modelo seleccionado no admite ese esfuerzo de razonamiento.');
   }
   if (!['manual', 'delegada'].includes(config.uiAcceptance)) throw new PanelError('Aceptación UI inválida.');
   if (!['sí', 'no'].includes(config.notice)) throw new PanelError('Aviso debe ser «sí» o «no».');
@@ -88,8 +100,8 @@ function validateSettings(config, modules) {
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
-export function saveSettings(root, config, modules) {
-  const paths = validateSettings(config, modules);
+export function saveSettings(root, config, modules, catalog) {
+  const paths = validateSettings(config, modules, catalog, readSettings(root));
   const file = join(root, settingsFile);
   const old = read(root, settingsFile);
   const newline = fileNewline(old);

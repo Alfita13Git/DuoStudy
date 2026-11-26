@@ -11,6 +11,8 @@
   const target = get('module');
   const stopAt = get('stop-at');
   const settingsForm = get('settings');
+  const modelSelect = settingsForm.elements.model;
+  const effortSelect = settingsForm.elements.reasoningEffort;
   const decisionForm = get('decision');
   const reviewForm = get('review');
   const failureForm = get('failure');
@@ -26,6 +28,42 @@
     'el resultado de la revisión',
     'el cierre del módulo'
   ];
+  const recoveryGuides = [
+    [/^cambios ajenos al punto de control\./iu,
+      'Ejecuta «git status --short». Los cambios del panel o del ejecutor pendientes de integrar requieren un commit local autorizado. Si ves cambios de otro trabajo, consérvalos fuera de la tanda antes de reanudar.'],
+    [/cambios ajenos|HEAD dejó|cambió HEAD|índice de Git|árbol de Git|git status no quedó limpio|proceso externo/iu,
+      'Revisa «git status --short» y el historial desde el punto de control. Conserva los cambios y vuelve al estado esperado de la tanda antes de reanudar.'],
+    [/falta el punto de control/iu,
+      'Recupera el archivo de estado de este módulo en scripts/auto/logs/ antes de reanudar.'],
+    [/decisión bloqueante/iu,
+      'Abre «Responder decisiones», guarda una respuesta para cada ID indicado y pulsa «Lanzar / Reanudar».'],
+    [/modelo .*no está disponible|modelo no disponible|model_not_found/iu,
+      'En «Ajustes de tanda», elige un modelo del catálogo y un esfuerzo compatible. Guarda los ajustes y pulsa «Lanzar / Reanudar».'],
+    [/cuota|límite de solicitudes/iu,
+      'Espera a que se restablezca la cuota del proveedor y pulsa «Lanzar / Reanudar».'],
+    [/autenticación|no está autenticado/iu,
+      'Vuelve a iniciar sesión en la CLI del proveedor que falló y pulsa «Lanzar / Reanudar».'],
+    [/sandbox de Windows/iu,
+      'Abre el registro de la fase indicado en el motivo para diagnosticar el arranque del sandbox de Windows. Reanuda cuando arranque correctamente.'],
+    [/pruebas fallidas/iu,
+      'Abre los registros de backend o frontend de la fase, corrige los fallos indicados y pulsa «Lanzar / Reanudar» para repetir las pruebas.'],
+    [/quedan hallazgos/iu,
+      'Consulta la ficha de revisión en docs/reviews/, verifica los hallazgos restantes y registra las correcciones según la revisión manual antes de reanudar.'],
+    [/claude no está instalado/iu,
+      'Instala Claude CLI o selecciona otro revisor en «Ajustes de tanda». Guarda los ajustes y reanuda.'],
+    [/espera de aceptación|frontend cambió|diff de interfaz/iu,
+      'Vuelve a probar los cambios de interfaz en el navegador y revisa la aceptación del módulo antes de continuar.'],
+    [/parada solicitada desde el panel/iu,
+      'Pulsa «Lanzar / Reanudar» cuando quieras continuar desde el punto de control.'],
+    [/ejecutor ya está activo|bloqueo/iu,
+      'Comprueba si hay otra tanda en ejecución y espera a que termine antes de lanzar otra.'],
+    [/docs\/tanda\.md|autorización de tanda|fuera de la tanda/iu,
+      'Revisa «Ajustes de tanda» y corrige el campo indicado antes de volver a lanzar.']
+  ];
+  const effortLabels = {
+    none: 'Ninguno', minimal: 'Mínimo', low: 'Bajo', medium: 'Medio', high: 'Alto',
+    xhigh: 'Muy alto', max: 'Máximo', ultra: 'Ultra'
+  };
   const choiceSignatures = new WeakMap();
   const reviewDrafts = new Map();
   const decisionDrafts = new Map();
@@ -70,6 +108,49 @@
     choiceSignatures.set(select, signature);
   }
 
+  function selectedModel() {
+    return state?.modelCatalog?.models.find(({id}) => id === modelSelect.value);
+  }
+
+  function canSaveModel() {
+    if (!state || !modelSelect.value || !effortSelect.value) return false;
+    const model = selectedModel();
+    if (model) return effortSelect.value === 'default' || model.efforts.includes(effortSelect.value);
+    return modelSelect.value === state.settings.model && effortSelect.value === (state.settings.reasoningEffort || 'default');
+  }
+
+  function renderModelSettings(modelId, effort) {
+    const catalog = state.modelCatalog;
+    const models = catalog?.models ?? [];
+    const choices = models.map(({id, label}) => [id, label]);
+    const savedId = state.settings.model;
+    for (const id of new Set([savedId, modelId])) {
+      if (id && !models.some(model => model.id === id)) {
+        choices.push([id, id + (id === savedId ? ' (guardado)' : ' (no disponible)')]);
+      }
+    }
+    options(modelSelect, choices, 'Selecciona un modelo');
+    if (modelSelect.value !== modelId) modelSelect.value = modelId;
+
+    const model = selectedModel();
+    const defaultLabel = effortLabels[model?.defaultEffort];
+    const efforts = model ? [
+      ['default', defaultLabel ? 'Predeterminado (' + defaultLabel.toLocaleLowerCase('es') + ')' : 'Predeterminado'],
+      ...model.efforts.map(value => [value, effortLabels[value]])
+    ] : [];
+    if (!efforts.some(([value]) => value === effort)) {
+      efforts.unshift([effort, (effortLabels[effort] || 'Predeterminado') + ' (guardado)']);
+    }
+    options(effortSelect, efforts, null);
+    if (effortSelect.value !== effort) effortSelect.value = effort;
+
+    const help = catalog?.error || (!model && modelId ? 'El modelo seleccionado no aparece en el catálogo de Codex.' :
+      model && effort !== 'default' && !model.efforts.includes(effort) ? 'El esfuerzo seleccionado ya no está disponible para este modelo.' : '');
+    const note = get('model-help');
+    note.hidden = !help;
+    setText(note, help);
+  }
+
   function pendingAcceptance(run) {
     return run?.fase === 3 && run?.estado === 'parado' && !run.commit &&
       run.motivo === 'pendiente de aceptación en navegador';
@@ -109,47 +190,82 @@
     return Number(run.motivo?.match(/^Límite de fases \(([1-5])\) alcanzado\./)?.[1]) || 0;
   }
 
+  function recoveryFor(reason) {
+    return recoveryGuides.find(([pattern]) => pattern.test(reason))?.[1] ||
+      'Consulta el registro de la fase en scripts/auto/logs/. Corrige el error indicado y pulsa «Lanzar / Reanudar».';
+  }
+
   function renderRun() {
     const job = state.job;
-    const jobLine = job?.message?.trim().split(/\r?\n/).at(-1);
-    const pending = limitedModules().find(({id}) => state.runs[id]?.estado !== 'hecho');
-    const nextRun = pending ? state.runs[pending.id] : null;
+    const modules = limitedModules();
+    const pending = modules.find(({id}) => state.runs[id]?.estado !== 'hecho');
     const id = target.value || pending?.id;
     const run = id ? state.runs[id] : null;
     const phase = requestedPhase(run);
+    const review = state.reviews.find(entry => entry.id === id);
     const line = get('module-status');
     line.hidden = !id;
-    setText(line, id ? [id, run?.estado || 'pendiente', run?.fase ? 'fase ' + run.fase : '', run?.motivo].filter(Boolean).join(' · ') : '');
+    setText(line, id ? [id, run?.estado || 'pendiente', run?.fase ? 'fase ' + run.fase : ''].filter(Boolean).join(' · ') : '');
 
     let next;
+    let reason = '';
+    let fix = '';
     if (job?.active) {
       jobPill(job.stopping ? 'Deteniendo' : 'En ejecución', job.stopping ? 'paused' : 'active');
-      next = job.stopping ? 'La tanda se detendrá en el siguiente punto seguro.'
-        : (jobLine || 'La tanda está en ejecución.');
+      const runningId = job.id || modules.find(entry => state.runs[entry.id]?.estado === 'en curso')?.id;
+      const runningPhase = state.runs[runningId]?.fase;
+      const running = runningId ? runningId + (runningPhase ? ' · fase ' + runningPhase : '') : 'Tanda en ejecución';
+      next = running + (job.stopping ? ' · parada solicitada' : ' · en curso');
+      reason = job.stopping ? 'El ejecutor espera a que termine la operación actual antes de guardar el punto de control.'
+        : 'El ejecutor todavía está trabajando.';
+      fix = job.stopping ? 'Espera a que el panel muestre la parada.' : 'Espera a que termine. Si quieres detenerla, pulsa «Parar».';
     } else if (phase) {
       jobPill('Parada a petición', 'paused');
-      next = id + ' parado tras la fase ' + phase + ' (a petición): revisa ' +
-        phaseGuides[phase - 1] + ' y pulsa Reanudar.';
+      next = id + ' parado tras la fase ' + phase + ' (a petición).';
+      reason = run.motivo;
+      fix = 'Revisa ' + phaseGuides[phase - 1] + ' y pulsa «Lanzar / Reanudar».';
+    } else if (pendingAcceptance(run)) {
+      jobPill('Aceptación de interfaz', 'pending');
+      next = id + ' espera tu aceptación.';
+      reason = 'Pendiente de aceptación en navegador.';
+      fix = 'Prueba los criterios de la ficha. Si se cumplen, pulsa «Aceptar». Si algo falla, usa «Hay un fallo».';
+    } else if (review && (run?.estado !== 'parado' || /revisión manual pendiente|quedan hallazgos/iu.test(run.motivo))) {
+      jobPill('Revisión manual', 'pending');
+      next = id + ' espera la revisión manual.';
+      reason = run?.estado === 'parado' && run.motivo ? run.motivo : 'El ejecutor requiere un resultado de revisión.';
+      fix = review.ready ? 'Pega y guarda el resultado en «Revisión manual» y pulsa «Lanzar / Reanudar».'
+        : 'Pulsa «Preparar revisión». Pega y guarda la respuesta del chat. Después pulsa «Lanzar / Reanudar».';
+    } else if (run?.estado === 'parado') {
+      jobPill('Parada', 'paused');
+      next = id + ' parado' + (run.fase ? ' en la fase ' + run.fase : '') + '.';
+      reason = run.motivo || 'El ejecutor no registró el motivo de la parada.';
+      fix = recoveryFor(reason);
+    } else if (job?.exitCode && (!target.value || job.id === id)) {
+      jobPill('Error al ejecutar', 'paused');
+      next = 'La tanda terminó con un error.';
+      reason = job.message?.trim().split(/\r?\n/).map(entry => entry.trim())
+        .findLast(entry => entry && !/^(Regenerado |Aviso del panel |Tanda (iniciada|hasta))/u.test(entry)) ||
+        'La ejecución salió con código ' + job.exitCode + '.';
+      fix = recoveryFor(reason);
+    } else if (run?.estado === 'en curso') {
+      jobPill('Estado por comprobar', 'pending');
+      next = id + ' quedó registrado en curso.';
+      reason = 'El panel no tiene una ejecución activa para confirmar el estado de este módulo.';
+      fix = 'Comprueba si la tanda sigue abierta en otra terminal. Si terminó, pulsa «Lanzar / Reanudar».';
     } else if (!pending) {
       jobPill('Completada', 'done');
       next = 'Todos los módulos autorizados están hechos. Puedes ajustar la siguiente tanda.';
-    } else if (pendingAcceptance(nextRun)) {
-      jobPill('Aceptación de interfaz', 'pending');
-      next = 'Prueba ' + pending.id + ' en el navegador. Si cumple los criterios, pulsa Aceptar.';
-    } else if (state.reviews.some(review => review.id === pending.id)) {
-      jobPill('Revisión manual', 'pending');
-      next = 'Prepara o guarda la revisión de ' + pending.id + ' para reanudar la tanda.';
-    } else if (nextRun?.estado === 'parado') {
-      jobPill('Parada', 'paused');
-      next = nextRun.motivo ? pending.id + ' · ' + nextRun.motivo : 'Revisa el motivo de parada de ' + pending.id + '.';
-    } else if (job?.exitCode) {
-      jobPill('Error al ejecutar', 'paused');
-      next = jobLine || 'La ejecución salió con código ' + job.exitCode + '.';
+    } else if (run?.estado === 'hecho') {
+      jobPill('Módulo completado', 'done');
+      next = id + ' está hecho. El siguiente módulo pendiente es ' + pending.id + '.';
     } else {
       jobPill('Lista', 'pending');
-      next = 'Puedes lanzar o reanudar la tanda desde ' + pending.id + '.';
+      next = 'Puedes lanzar o reanudar la tanda desde ' + id + '.';
     }
     setText(get('next'), next);
+    setText(get('stop-reason'), reason);
+    setText(get('stop-fix'), fix);
+    get('stop-guide').hidden = !reason;
     const showPaths = !job?.active && phase === 1;
     get('phase-paths').hidden = !showPaths;
     if (showPaths) {
@@ -183,7 +299,7 @@
       get('fail').removeAttribute('aria-label');
     }
     failureForm.querySelector('[type=submit]').disabled = !noteCanBeSaved;
-    settingsForm.querySelector('[type=submit]').disabled = locked;
+    settingsForm.querySelector('[type=submit]').disabled = locked || !canSaveModel();
     decisionForm.querySelector('[type=submit]').disabled = locked || !decision ||
       (!useAnswer && !decision.recommendation);
     reviewForm.querySelector('[type=submit]').disabled = locked || !review?.ready;
@@ -223,13 +339,16 @@
   function render() {
     const moduleOptions = modules => modules.map(({id, title}) => [id, id + ' · ' + title]);
     options(settingsForm.elements.limit, moduleOptions(state.modules), null);
-    const stoppedModule = requestedPhase(state.runs[state.job?.id]) ? state.job.id : '';
+    const stoppedModule = state.runs[state.job?.id]?.estado === 'parado' ? state.job.id : '';
     options(target, moduleOptions(limitedModules()), 'Tanda completa', stoppedModule);
     if (!settingsEdited) {
       for (const [key, value] of Object.entries(state.settings)) {
-        if (settingsForm.elements.namedItem(key)) settingsForm.elements.namedItem(key).value = value ?? '';
+        const field = settingsForm.elements.namedItem(key);
+        if (field && field !== modelSelect && field !== effortSelect) field.value = value ?? '';
       }
     }
+    renderModelSettings(settingsEdited ? modelSelect.value : (state.settings.model || ''),
+      (settingsEdited ? effortSelect.value : state.settings.reasoningEffort) || 'default');
     const decisions = availableDecision();
     options(decisionForm.elements.id, decisions.map(entry => [entry.id, entry.id + ' · ' + entry.question]), 'Selecciona una decisión', decisions[0]?.id);
     const count = get('decision-count');
@@ -346,6 +465,15 @@
   }
 
   settingsForm.addEventListener('input', () => { settingsEdited = true; });
+  modelSelect.addEventListener('change', () => {
+    const effort = modelSelect.value === state.settings.model ? state.settings.reasoningEffort : 'default';
+    renderModelSettings(modelSelect.value, effort || 'default');
+    renderControls();
+  });
+  effortSelect.addEventListener('change', () => {
+    renderModelSettings(modelSelect.value, effortSelect.value);
+    renderControls();
+  });
   settingsForm.addEventListener('submit', event => {
     event.preventDefault();
     const raw = values(settingsForm);

@@ -3,7 +3,15 @@
     <div class="local-now-top">
       <div>
         <h2 id="local-now-heading">Qué hago ahora</h2>
-        <p id="local-next" class="local-note">Leyendo la tanda…</p>
+        <div aria-live="polite">
+          <p id="local-next" class="local-note">Leyendo la tanda…</p>
+          <dl id="local-stop-guide" class="local-stop-guide" hidden>
+            <dt>Motivo</dt>
+            <dd id="local-stop-reason"></dd>
+            <dt>Qué hacer</dt>
+            <dd id="local-stop-fix"></dd>
+          </dl>
+        </div>
         <div id="local-phase-paths" class="local-phase-paths" hidden>
           <div class="local-phase-path">
             <code id="local-phase-ficha"></code>
@@ -66,7 +74,15 @@
               <option value="manual">Manual</option>
             </select>
           </label>
-          <label class="local-field">Modelo <input name="model" type="text" maxlength="120" spellcheck="false" required></label>
+          <div class="local-field local-wide">
+            <label for="local-model">Modelo</label>
+            <select id="local-model" name="model" aria-describedby="local-model-help" required></select>
+          </div>
+          <div class="local-field local-wide">
+            <label for="local-reasoning-effort">Esfuerzo de razonamiento</label>
+            <select id="local-reasoning-effort" name="reasoningEffort" aria-describedby="local-model-help" required></select>
+          </div>
+          <p id="local-model-help" class="local-note local-wide" role="status" hidden></p>
           <label class="local-field">Reintentos <input name="retries" type="number" min="0" max="3" step="1" required></label>
           <label class="local-field">Aceptación UI
             <select name="uiAcceptance"><option value="manual">Manual</option><option value="delegada">Delegada</option></select>

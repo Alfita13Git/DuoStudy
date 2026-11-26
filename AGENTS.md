@@ -122,7 +122,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 - Consulta [docs/tanda.md](docs/tanda.md). Registra los cambios de configuración de la tanda en un commit local.
 - Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
-- Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. Codex usa el campo `Modelo` de la tanda.
+- Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. Codex usa `Modelo` y `Esfuerzo` de la tanda. Con `Esfuerzo: default` aplica el valor predeterminado de Codex.
 - Con `Aceptación UI: manual`, la tanda pausa los cambios de `frontend/` tras la fase 2. Prueba en navegador los criterios que muestra el ejecutor y, si se cumplen, reanuda en fase 3 con `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx`. Con `delegada`, Codex comprueba esos criterios.
 - Relanza el mismo comando para retomar la fase guardada en docs/runs/. Conserva scripts/auto/logs/ y resuelve las decisiones bloqueantes en la cola.
 - En revisión manual, lee el revision.md y guarda el resultado en la ruta indicada. Si persisten hallazgos, registra la corrección en un commit local del módulo y usa el revisor manual.
@@ -131,6 +131,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 - Para uso diario: `node scripts/panel/server.mjs` y abre la URL que imprime.
 - Los ajustes del panel se guardan en un commit local de configuración. Aviso admite «sí» o «no». Chat de revisión permite ChatGPT o Claude.
+- En Ajustes de tanda, selecciona el modelo del catálogo de Codex y uno de los esfuerzos que admite.
 - Parar solicita un punto de control seguro. La acción de revisión copia el prompt al portapapeles y abre el proveedor seleccionado.
 - La tanda regenera el panel tras cada fase y antes de salir.
 - Fuera de la tanda, al aceptar un módulo, ejecuta `node scripts/roadmap/build.mjs`.
