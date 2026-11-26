@@ -155,16 +155,17 @@ function Invoke-AutoReadOnly($Prompt, $SchemaName, $Key) {
     $tree = (Get-Snapshot) -join $nl
     $controls = (Get-ControlSnapshot) -join $nl
     $runHash = (Get-FileHash -LiteralPath $runPath).Hash
-    $arguments = @(Get-CodexArgs 4 $output $Prompt)
+    $profilePhase = if ($Key -like 'review-*') { 4 } else { $run.fase }
+    $arguments = @(Get-CodexArgs $profilePhase $output $Prompt -ReadOnly)
     $arguments = @($arguments[0..($arguments.Count - 2)]) +
         @('--output-schema', (Join-Path $PSScriptRoot $SchemaName), $arguments[-1])
-    $result = Invoke-Logged 'codex' $arguments $trace
+    $result = Invoke-Logged $codexExecutable $arguments $trace
     if ($tree -cne ((Get-Snapshot) -join $nl) -or $controls -cne ((Get-ControlSnapshot) -join $nl) -or
         !(Test-Path -LiteralPath $runPath) -or (Get-FileHash -LiteralPath $runPath).Hash -cne $runHash) {
         Stop-Auto 'alcance' 'Una sesión de solo lectura alteró el punto de control.' 'Inspecciona Git y los registros antes de reanudar.'
     }
     Assert-PanelRunning
-    Assert-Process $result "Codex $Key" $trace
+    Assert-Process $result "Codex $Key" $trace $phaseProfiles[[string]$profilePhase].model
     try {
         $raw = [IO.File]::ReadAllText($output)
         $parsed = ConvertFrom-Json -InputObject $raw -AsHashtable

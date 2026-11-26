@@ -1,159 +1,141 @@
-<section id="duostudy-actions" aria-label="Acciones locales de DuoStudy" hidden>
-  <section class="card local-now" aria-labelledby="local-now-heading">
-    <div class="local-now-top">
-      <div>
-        <h2 id="local-now-heading">Qué hago ahora</h2>
-        <div aria-live="polite">
-          <p id="local-next" class="local-note">Leyendo la tanda…</p>
-          <dl id="local-stop-guide" class="local-stop-guide" hidden>
-            <dt>Motivo</dt>
-            <dd id="local-stop-reason"></dd>
-            <dt>Qué hacer</dt>
-            <dd id="local-stop-fix"></dd>
-          </dl>
-        </div>
-        <div id="local-phase-paths" class="local-phase-paths" hidden>
-          <div class="local-phase-path">
-            <code id="local-phase-ficha"></code>
-            <button type="button" id="local-copy-ficha" class="local-button" aria-label="Copiar ruta de la ficha">Copiar ficha</button>
-          </div>
-          <div class="local-phase-path">
-            <code id="local-phase-scope"></code>
-            <button type="button" id="local-copy-scope" class="local-button" aria-label="Copiar ruta del alcance">Copiar alcance</button>
-          </div>
-        </div>
-      </div>
+<section id="duostudy-actions" aria-label="Panel de tanda" hidden>
+  <div class="local-heading">
+    <h1>Panel de tanda</h1>
+    <span id="local-mode" class="local-mode"></span>
+  </div>
+
+  <nav class="local-tabs" role="tablist" aria-label="Panel de DuoStudy">
+    <button type="button" id="local-tab-ejecucion" role="tab" aria-controls="local-ejecucion" aria-selected="true">Ejecución</button>
+    <button type="button" id="local-tab-progreso" role="tab" aria-controls="local-progreso" aria-selected="false" tabindex="-1">Progreso</button>
+    <button type="button" id="local-tab-pendientes" role="tab" aria-controls="local-pendientes" aria-selected="false" tabindex="-1">Pendientes<span id="local-count" class="local-count" hidden></span></button>
+    <button type="button" id="local-tab-ajustes" role="tab" aria-controls="local-ajustes" aria-selected="false" tabindex="-1">Ajustes</button>
+  </nav>
+
+  <div class="local-status">
+    <div class="local-status-copy" role="status">
       <span id="local-job" class="badge badge--pending">Consultando</span>
+      <p id="local-next">Leyendo la tanda…</p>
     </div>
-    <div class="local-run">
-      <label class="local-field local-target">Módulo
-        <select id="local-module"><option value="">Tanda completa</option></select>
-      </label>
-      <div class="local-buttons">
-        <div class="local-launch">
-          <label class="local-field">Parar tras
-            <select id="local-stop-at" disabled>
-              <option value="">Sin parada</option>
-              <option value="1">Fase 1</option>
-              <option value="2">Fase 2</option>
-              <option value="3">Fase 3</option>
-              <option value="4">Fase 4</option>
-              <option value="5">Fase 5</option>
-            </select>
-          </label>
-          <button type="button" id="local-start" class="local-button local-primary" disabled>Lanzar / Reanudar</button>
+    <div class="local-status-actions">
+      <button type="button" id="local-start" class="local-button local-primary" disabled>Continuar tanda</button>
+      <button type="button" id="local-stop" class="local-button" hidden>Parar</button>
+    </div>
+  </div>
+  <p id="local-feedback" role="status" class="local-feedback" hidden></p>
+
+  <section id="local-ejecucion" role="tabpanel" aria-labelledby="local-tab-ejecucion" tabindex="0">
+    <div class="local-execution">
+      <section class="card local-current" aria-labelledby="local-current-title">
+        <div class="local-current-heading">
+          <div>
+            <p id="local-current-label" class="local-label">Módulo actual</p>
+            <h2 id="local-current-title">Consultando la tanda</h2>
+          </div>
+          <span id="local-current-id" class="local-module-tag" hidden></span>
         </div>
-        <button type="button" id="local-stop" class="local-button local-danger" disabled>Parar</button>
-        <button type="button" id="local-accept" class="local-button" disabled>Aceptar</button>
-        <button type="button" id="local-fail" class="local-button" aria-controls="local-failure" aria-expanded="false" disabled>Hay un fallo</button>
-      </div>
+        <p id="local-current-context" class="local-context" hidden></p>
+        <ol id="local-phases" class="local-phases" aria-label="Fases del módulo"></ol>
+        <div id="local-current-note" class="local-current-note" hidden>
+          <p id="local-current-reason"></p>
+          <button id="local-see-pending" type="button" class="local-text-button">Ver pendiente <span aria-hidden="true">→</span></button>
+        </div>
+      </section>
+
+      <aside class="local-execution-side">
+        <section class="card local-summary" aria-labelledby="local-summary-title">
+          <p id="local-summary-title" class="local-label">Progreso de la tanda</p>
+          <div class="local-summary-value"><strong id="local-batch-value">—</strong> <span id="local-batch-total"></span></div>
+          <progress id="local-batch-meter" class="local-meter" aria-label="Módulos cerrados en la tanda"></progress>
+          <p id="local-batch-note" class="local-note"></p>
+        </section>
+        <section class="card" id="local-next-module" hidden>
+          <p class="local-label">Siguiente módulo</p>
+          <h3 id="local-next-module-title"></h3>
+          <p id="local-next-module-context" class="local-note"></p>
+        </section>
+      </aside>
     </div>
-    <p id="local-module-status" class="local-note" hidden></p>
-    <form id="local-failure" class="local-form local-failure" hidden>
-      <label class="local-field">Qué falla en el navegador <span id="local-failure-module"></span>
-        <textarea name="note" rows="3" maxlength="2000" required></textarea>
-      </label>
-      <div class="local-buttons">
-        <button type="submit" class="local-button local-danger">Registrar fallo y parar</button>
-        <button type="button" id="local-failure-cancel" class="local-button">Cancelar</button>
-      </div>
-    </form>
-    <p id="local-feedback" role="status" aria-live="polite" class="local-feedback" hidden></p>
-    <p id="local-finish" role="status" aria-live="polite" class="local-feedback" hidden></p>
+
+    <section id="local-finish" class="card local-finish" aria-live="polite" hidden>
+      <h2 id="local-finish-title"></h2>
+      <p id="local-finish-message" class="local-note"></p>
+      <p id="local-finish-report" class="local-note"></p>
+    </section>
   </section>
 
-  <div class="local-inbox">
-    <section class="card" aria-labelledby="local-pending-heading">
-      <h3 id="local-pending-heading">Pendientes de ti</h3>
-      <p id="local-pending-empty" class="local-note">No hay acciones pendientes.</p>
-      <ul id="local-pending-list" class="local-entry-list" hidden></ul>
-    </section>
-    <section class="card" aria-labelledby="local-flow-heading">
-      <h3 id="local-flow-heading">Decisiones tomadas por el flujo</h3>
-      <p id="local-flow-empty" class="local-note">Todavía no hay decisiones provisionales.</p>
-      <ul id="local-flow-list" class="local-entry-list" hidden></ul>
-    </section>
-  </div>
-
-  <div class="local-options">
-    <details id="local-settings-panel" class="card local-details">
-      <summary><h3>Ajustes de tanda</h3></summary>
-      <form id="local-settings" class="local-form">
-        <div class="local-settings-grid">
-          <label class="local-field local-wide">Límite <select name="limit" required></select></label>
-          <label class="local-switch local-wide"><input type="checkbox" name="autonomous" role="switch"> Autónomo</label>
-          <label class="local-field">Revisor
-            <select name="reviewer">
-              <option value="codex">Codex</option>
-              <option value="claude">Claude</option>
-              <option value="manual">Manual</option>
-            </select>
-          </label>
-          <div class="local-field local-wide">
-            <label for="local-model">Modelo</label>
-            <select id="local-model" name="model" aria-describedby="local-model-help" required></select>
-          </div>
-          <div class="local-field local-wide">
-            <label for="local-reasoning-effort">Esfuerzo de razonamiento</label>
-            <select id="local-reasoning-effort" name="reasoningEffort" aria-describedby="local-model-help" required></select>
-          </div>
-          <p id="local-model-help" class="local-note local-wide" role="status" hidden></p>
-          <label class="local-field">Reintentos <input name="retries" type="number" min="0" max="3" step="1" required></label>
-          <label class="local-field">Aceptación UI
-            <select name="uiAcceptance">
-              <option value="manual">Manual</option>
-              <option value="delegada">Delegada</option>
-              <option value="automática">Automática</option>
-            </select>
-          </label>
-          <label class="local-field">Aviso
-            <select name="notice"><option value="no">No</option><option value="sí">Sí</option></select>
-          </label>
-          <label class="local-field">Chat de revisión
-            <select name="reviewChat"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select>
-          </label>
-          <label class="local-field local-wide">Rutas con revisión
-            <textarea name="reviewPaths" rows="2" maxlength="4096" spellcheck="false" required></textarea>
-          </label>
-        </div>
-        <button type="submit" class="local-button local-primary" disabled>Guardar ajustes</button>
-        <p class="local-note">Los ajustes se guardan en un commit local.</p>
-      </form>
+  <section id="local-progreso" role="tabpanel" aria-labelledby="local-tab-progreso" tabindex="0" hidden>
+    <div class="local-panel-heading">
+      <div>
+        <h2>Progreso de la tanda</h2>
+        <p id="local-progress-count" class="local-note"></p>
+      </div>
+      <a class="local-text-button" href="/roadmap.html">Roadmap completo <span aria-hidden="true">↗</span></a>
+    </div>
+    <progress id="local-progress-meter" class="local-meter" aria-label="Módulos cerrados"></progress>
+    <ul id="local-module-list" class="local-module-list"></ul>
+    <details id="local-backlog" class="card local-details" hidden>
+      <summary id="local-backlog-heading">Fuera de esta tanda</summary>
+      <ul id="local-backlog-list" class="local-module-list"></ul>
     </details>
+  </section>
 
-    <details id="local-decisions-panel" class="card local-details">
-      <summary><h3>Responder decisiones</h3><span id="local-decision-count" class="badge badge--pending" hidden></span></summary>
-      <form id="local-decision" class="local-form">
-        <label class="local-field">Decisión <select name="id" required></select></label>
-        <div id="local-decision-detail" class="local-decision-detail" hidden>
-          <p id="local-decision-question"></p>
-          <p id="local-decision-recommendation" class="local-note"></p>
-        </div>
-        <label class="local-field">Respuesta
-          <select name="choice">
-            <option value="recomendacion">Aceptar recomendación</option>
-            <option value="respuesta">Escribir mi respuesta</option>
+  <section id="local-pendientes" role="tabpanel" aria-labelledby="local-tab-pendientes" tabindex="0" hidden>
+    <div class="local-panel-heading">
+      <div><h2>Decisiones y pendientes</h2><p id="local-inbox-note" class="local-note"></p></div>
+    </div>
+    <div id="local-pending-empty" class="card local-empty">No hay acciones que requieran tu intervención.</div>
+    <div id="local-pending-list" class="local-inbox"></div>
+    <div id="local-decision-list" class="local-inbox"></div>
+
+    <details id="local-open" class="card local-details" hidden>
+      <summary id="local-open-heading">Peticiones del roadmap</summary>
+      <p class="local-note">Requisitos abiertos que aún no han llegado a la cola de decisiones de la tanda.</p>
+      <ul id="local-open-list" class="local-history"></ul>
+    </details>
+    <details id="local-flow" class="card local-details" hidden>
+      <summary>Decisiones tomadas por el flujo</summary>
+      <ul id="local-flow-list" class="local-history"></ul>
+    </details>
+  </section>
+
+  <section id="local-ajustes" role="tabpanel" aria-labelledby="local-tab-ajustes" tabindex="0" hidden>
+    <div class="local-panel-heading">
+      <div><h2>Ajustes de tanda</h2><p class="local-note">Los cambios se aplican a partir del siguiente lanzamiento.</p></div>
+    </div>
+    <form id="local-settings" class="local-form">
+      <section class="card local-settings-main" aria-label="Ajustes generales">
+        <label class="local-field">Último módulo autorizado<select name="limit" required></select></label>
+        <label class="local-field">Aceptación de interfaz
+          <select name="uiAcceptance">
+            <option value="automática">Automática</option><option value="delegada">Delegada</option><option value="manual">Manual</option>
           </select>
         </label>
-        <label class="local-field" id="local-answer" hidden>Tu respuesta
-          <textarea name="answer" rows="3" maxlength="2000"></textarea>
-        </label>
-        <button type="submit" class="local-button local-primary" disabled>Guardar respuesta</button>
-      </form>
-    </details>
-
-    <details id="local-reviews-panel" class="card local-details">
-      <summary><h3>Revisión manual</h3></summary>
-      <form id="local-review" class="local-form">
-        <label class="local-field">Módulo para revisar <select name="id" required></select></label>
-        <button type="button" id="local-prepare" class="local-button" disabled>Preparar revisión</button>
-        <p id="local-review-help" class="local-note">Se copia el prompt y se abre el chat elegido.</p>
-        <label class="local-field">Resultado de la revisión
-          <textarea name="result" rows="5" maxlength="65536" required aria-describedby="local-result-help"></textarea>
-        </label>
-        <p id="local-result-help" class="local-note">Empieza por OK o por Hallazgos con 1–3 puntos numerados.</p>
-        <button type="submit" class="local-button local-primary" disabled>Guardar resultado</button>
-      </form>
-    </details>
-  </div>
+        <label class="local-switch"><input type="checkbox" name="autonomous" role="switch"> Modo autónomo</label>
+      </section>
+      <section class="local-models" aria-labelledby="local-models-heading">
+        <div class="local-panel-heading">
+          <div><h3 id="local-models-heading">Modelos por fase</h3><p class="local-note">La recomendación usa los modelos disponibles en tu CLI de Codex.</p></div>
+          <button id="local-use-recommended" type="button" class="local-button">Usar recomendados</button>
+        </div>
+        <p id="local-model-help" class="local-feedback" hidden></p>
+        <div id="local-model-grid" class="local-model-grid"></div>
+      </section>
+      <details class="card local-details">
+        <summary>Ajustes avanzados</summary>
+        <div class="local-settings-grid">
+          <label class="local-field">Revisor con el modo autónomo apagado
+            <select name="reviewer"><option value="codex">Codex</option><option value="claude">Claude</option><option value="manual">Manual</option></select>
+          </label>
+          <label class="local-field">Reintentos con el modo autónomo apagado<input name="retries" type="number" min="0" max="3" step="1" required></label>
+          <label class="local-field">Aviso al terminar<select name="notice"><option value="sí">Sí</option><option value="no">No</option></select></label>
+          <label class="local-field">Chat de revisión manual<select name="reviewChat"><option value="chatgpt">ChatGPT</option><option value="claude">Claude</option></select></label>
+          <label class="local-field local-wide">Rutas con revisión<textarea name="reviewPaths" rows="2" maxlength="4096" spellcheck="false" required></textarea></label>
+        </div>
+      </details>
+      <div class="local-form-footer">
+        <button type="submit" class="local-button local-primary" disabled>Guardar ajustes</button>
+        <p id="local-settings-note" class="local-note">Los ajustes se guardan en un commit local.</p>
+      </div>
+    </form>
+  </section>
 </section>

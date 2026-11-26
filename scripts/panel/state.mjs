@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readModuleRows, tableRows } from '../roadmap/data.mjs';
-import { modelIdPattern, reasoningEfforts } from './models.mjs';
+import { modelIdPattern, phaseIds, reasoningEfforts } from './models.mjs';
 
 const settingsFile = 'docs/tanda.md';
 const queueFile = 'docs/cola-decisiones.md';
@@ -17,6 +17,10 @@ const settingKeys = [
   ['uiAcceptance', 'Aceptación UI'], ['reviewPaths', 'Rutas con revisión'],
   ['notice', 'Aviso'], ['reviewChat', 'Chat de revisión'], ['autonomous', 'Autónomo'],
 ];
+const phaseFields = phaseIds.flatMap(phase => [
+  [phase, 'model', 'Modelo fase ' + phase],
+  [phase, 'reasoningEffort', 'Esfuerzo fase ' + phase],
+]);
 const queueHeader = '| ID | Pregunta | Recomendación | Bloquea | Estado |';
 const ledgerHeader = '| ID | Decisión (texto literal) | Estado | Fecha | Módulo | Fuente |';
 
@@ -51,42 +55,73 @@ export function readModules(root) {
   return modules.map(({ id, title }) => ({ id, title }));
 }
 
-export function readSettings(root) {
+function parseSettings(root, includeInheritedProfiles) {
   const defaults = {
     uiAcceptance: 'manual', notice: 'no', reviewChat: 'chatgpt', reasoningEffort: 'default', autonomous: 'no',
   };
   const keys = new Map(settingKeys.map(([key, title]) => [title, key]));
+  const phaseKeys = new Map(phaseFields.map(([phase, key, title]) => [title, [phase, key]]));
+  const profiles = Object.fromEntries(phaseIds.map(phase => [phase, {}]));
   const visited = new Set();
   for (const line of read(root, settingsFile).replace(/^\uFEFF/u, '').split(/\r?\n/u)) {
     if (!line.trim()) continue;
     const match = /^([^:]+):\s*(.*?)\s*$/u.exec(line);
-    const key = keys.get(match?.[1].trim());
-    if (!key || visited.has(key)) throw new PanelError('Campo desconocido o repetido en docs/tanda.md.');
-    visited.add(key);
-    defaults[key] = key === 'retries' && /^[0-3]$/u.test(match[2]) ? Number(match[2]) : match[2];
+    const title = match?.[1].trim();
+    const key = keys.get(title);
+    const profile = phaseKeys.get(title);
+    if ((!key && !profile) || visited.has(title)) throw new PanelError('Campo desconocido o repetido en docs/tanda.md.');
+    visited.add(title);
+    if (profile) {
+      const [phase, field] = profile;
+      profiles[phase][field] = match[2];
+    } else {
+      defaults[key] = key === 'retries' && /^[0-3]$/u.test(match[2]) ? Number(match[2]) : match[2];
+    }
   }
+  defaults.phaseProfiles = includeInheritedProfiles ? Object.fromEntries(phaseIds.map(phase => [phase, {
+    model: profiles[phase].model ?? defaults.model,
+    reasoningEffort: profiles[phase].reasoningEffort ?? defaults.reasoningEffort,
+  }])) : profiles;
   return defaults;
 }
 
+export function readSettings(root) {
+  return parseSettings(root, true);
+}
+
+function validateModelProfile(profile, known, catalog, saved, label, allowAuto) {
+  const { model, reasoningEffort } = profile;
+  if (typeof model !== 'string' || !modelIdPattern.test(model) || (!allowAuto && model === 'auto')) {
+    throw new PanelError(label + ' requiere un identificador de Codex.');
+  }
+  const automatic = allowAuto && reasoningEffort === 'auto';
+  if (reasoningEffort !== 'default' && !automatic && !reasoningEfforts.includes(reasoningEffort)) {
+    throw new PanelError(label + ' tiene un esfuerzo de razonamiento inválido.');
+  }
+  if (model === saved.model && reasoningEffort === saved.reasoningEffort) return;
+  if (model === 'auto' && (automatic || reasoningEffort === 'default')) return;
+  if (!known) throw new PanelError(catalog.error ?? label + ' requiere un modelo del catálogo actual.');
+  if (reasoningEffort !== 'default' && !automatic && !known.efforts.includes(reasoningEffort)) {
+    throw new PanelError(label + ' no admite ese esfuerzo de razonamiento.');
+  }
+}
+
 function validateSettings(config, modules, catalog, saved) {
-  exactFields(config, settingKeys.map(([key]) => key));
+  exactFields(config, settingKeys.map(([key]) => key), ['phaseProfiles']);
   if (!modules.some(({ id }) => id === config.limit)) throw new PanelError('Límite debe ser un módulo del roadmap.');
   if (!['codex', 'claude', 'manual'].includes(config.reviewer)) throw new PanelError('Revisor inválido.');
   if (!Number.isInteger(config.retries) || config.retries < 0 || config.retries > 3) {
     throw new PanelError('Reintentos debe ser un entero entre 0 y 3.');
   }
-  if (typeof config.model !== 'string' || !modelIdPattern.test(config.model)) {
-    throw new PanelError('Modelo debe ser un identificador de Codex.');
-  }
-  if (config.reasoningEffort !== 'default' && !reasoningEfforts.includes(config.reasoningEffort)) {
-    throw new PanelError('Esfuerzo de razonamiento inválido.');
-  }
-  const selectedModel = catalog.models.find(({ id }) => id === config.model);
-  if (!selectedModel && (config.model !== saved.model || config.reasoningEffort !== saved.reasoningEffort)) {
-    throw new PanelError(catalog.error ?? 'Selecciona un modelo del catálogo de Codex.');
-  }
-  if (selectedModel && config.reasoningEffort !== 'default' && !selectedModel.efforts.includes(config.reasoningEffort)) {
-    throw new PanelError('El modelo seleccionado no admite ese esfuerzo de razonamiento.');
+  const modelFor = id => catalog.models.find(model => model.id === id);
+  validateModelProfile(config, modelFor(config.model), catalog, saved, 'Modelo base', false);
+  const phaseProfiles = config.phaseProfiles === undefined ? saved.phaseProfiles : config.phaseProfiles;
+  exactFields(phaseProfiles, phaseIds);
+  for (const phase of phaseIds) {
+    const profile = phaseProfiles[phase];
+    exactFields(profile, ['model', 'reasoningEffort']);
+    const id = profile.model === 'auto' ? catalog.recommendations?.[phase]?.model : profile.model;
+    validateModelProfile(profile, modelFor(id), catalog, saved.phaseProfiles[phase], 'Fase ' + phase, true);
   }
   if (!['manual', 'delegada', 'automática'].includes(config.uiAcceptance)) throw new PanelError('Aceptación UI inválida.');
   if (!['sí', 'no'].includes(config.autonomous)) throw new PanelError('Autónomo debe ser «sí» o «no».');
@@ -101,17 +136,21 @@ function validateSettings(config, modules, catalog, saved) {
       throw new PanelError('Rutas con revisión debe contener patrones relativos separados por comas (* y ?).');
     }
   }
-  return paths.join(', ');
+  return { paths: paths.join(', '), phaseProfiles };
 }
 
 const git = (root, args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 
 export function saveSettings(root, config, modules, catalog) {
-  const paths = validateSettings(config, modules, catalog, readSettings(root));
+  const { paths, phaseProfiles } = validateSettings(config, modules, catalog, readSettings(root));
   const file = join(root, settingsFile);
   const old = read(root, settingsFile);
   const newline = fileNewline(old);
-  const text = settingKeys.map(([key, title]) => title + ': ' + (key === 'reviewPaths' ? paths : config[key])).join(newline) + newline;
+  const base = settingKeys.map(([key, title]) => title + ': ' + (key === 'reviewPaths' ? paths : config[key]));
+  const configured = config.phaseProfiles === undefined ? parseSettings(root, false).phaseProfiles : phaseProfiles;
+  const phases = phaseFields.filter(([phase, key]) => Object.hasOwn(configured[phase], key))
+    .map(([phase, key, title]) => title + ': ' + configured[phase][key]);
+  const text = [...base, ...phases].join(newline) + newline;
   if (text === old && !git(root, ['diff', 'HEAD', '--name-only', '--', settingsFile]).trim()) return 'Los ajustes ya están guardados.';
   if (git(root, ['diff', '--cached', '--name-only', '--', settingsFile]).trim()) {
     throw new PanelError('docs/tanda.md tiene cambios preparados en el índice. Resuélvelos antes de guardar.');

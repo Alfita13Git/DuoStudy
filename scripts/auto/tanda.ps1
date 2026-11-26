@@ -5,6 +5,7 @@ param(
     [ValidateRange(1, 5)][int]$HastaFase = 5,
     [switch]$Simulacro,
     [switch]$ResolverParada,
+    [switch]$ContinuarTanda,
     [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar,
     [ValidatePattern('^M[0-9]{2}$')][string]$Fallo
 )
@@ -211,7 +212,7 @@ function Assert-Resume {
         $control = @('docs/tanda.md') + $operatorFiles
         $manualScope = @($ficha) + $journal.scope
         $manualFix = $run.fase -eq 5 -and !$autonomous -and $reviewer -eq 'manual' -and
-            ($journal.correction -eq 'con hallazgos' -or ($ResolverParada -and $run.parada_dura -eq 'revision_desacuerdo'))
+            ($journal.correction -eq 'con hallazgos' -or ($resolveForModule -and $run.parada_dura -eq 'revision_desacuerdo'))
         $beforePreparation = $run.estado -eq 'parado' -and $run.fase -eq 1 -and
             !$run.commit -and !$journal.base -and !$journal.scope -and !$journal.snapshot
         foreach ($commit in (Invoke-Git rev-list --reverse $range)) {
@@ -219,7 +220,7 @@ function Assert-Resume {
             if (!($paths | Where-Object { $_ -notin $control })) { continue }
             $subject = Invoke-Git show -s '--format=%s' $commit
             if ($beforePreparation -and $subject -cmatch '^Docs: ' -and !($paths | Where-Object {
-                $_ -cnotin @('AGENTS.md', '.gitignore', 'docs/analisis-autonomia.md', 'docs/decisiones-flujo.md', 'docs/operacion-autonoma.md') -and
+                $_ -cnotin ($control + @('AGENTS.md', '.gitignore', 'docs/analisis-autonomia.md', 'docs/decisiones-flujo.md', 'docs/operacion-autonoma.md')) -and
                 $_ -cnotmatch '^(?:scripts/(?:auto|panel|roadmap)/|frontend/e2e/|docs/fases/fase[1-5]\.md$)'
             })) { continue }
             if (!$manualFix -or $subject -cnotmatch ('^' + $id + ': ') -or
@@ -230,7 +231,7 @@ function Assert-Resume {
         }
     }
     $exceptions = $operatorFiles
-    if ($ResolverParada -and $run.parada_dura -eq 'pruebas') { $exceptions += @($journal.scope | Where-Object { $_ }) }
+    if ($resolveForModule -and $run.parada_dura -eq 'pruebas') { $exceptions += @($journal.scope | Where-Object { $_ }) }
     if ($reviewer -eq 'manual' -and $run.estado -in @('parado', 'pendiente') -and (Test-PanelReviewChange)) {
         $exceptions += $reviewRelative
     }
@@ -243,12 +244,16 @@ function Assert-Resume {
     }
 }
 
-function Get-CodexArgs($Phase, $OutputPath, $Prompt) {
-    $sandbox = if ($Phase -eq 4) { 'read-only' } else { 'workspace-write' }
-    $arguments = @('exec', '-C', $repo, '--sandbox', $sandbox, '-m', $model, '-o', $OutputPath)
-    if ($effort -ne 'default') { $arguments += @('-c', ('model_reasoning_effort="{0}"' -f $effort)) }
+function Get-CodexArgs($Phase, $OutputPath, $Prompt, [switch]$ReadOnly) {
+    $profile = $phaseProfiles[[string]$Phase]
+    $isReadOnly = $ReadOnly -or $Phase -eq 4
+    $sandbox = if ($isReadOnly) { 'read-only' } else { 'workspace-write' }
+    $arguments = @('exec', '-C', $repo, '--sandbox', $sandbox, '-m', $profile.model, '-o', $OutputPath)
+    if ($profile.reasoningEffort -ne 'default') {
+        $arguments += @('-c', ('model_reasoning_effort="{0}"' -f $profile.reasoningEffort))
+    }
     if ($autonomous) { $arguments += @('-c', 'approval_policy="never"') }
-    if ($Phase -eq 4) { $arguments += '--ephemeral' }
+    if ($isReadOnly) { $arguments += '--ephemeral' }
     $arguments + $Prompt
 }
 
@@ -297,10 +302,10 @@ function Get-PhaseLimitReason {
     "Límite de fases ($HastaFase) alcanzado. Pendiente la fase $($run.fase)."
 }
 
-function Assert-Process($Result, $Label, $Trace) {
+function Assert-Process($Result, $Label, $Trace, $ModelId) {
     if ($Result.Code -eq 0) { return }
     if ($Label -like 'Codex *' -and $Result.Text -match 'model_not_found|model.{0,100}(not supported|not available|does not exist)') {
-        throw ('{0}: el modelo configurado «{1}» no está disponible. Corrige «Modelo» en docs/tanda.md y consulta {2}.' -f $Label, $model, $Trace)
+        throw ('{0}: el modelo configurado «{1}» no está disponible. Corrige el modelo de la fase en docs/tanda.md y consulta {2}.' -f $Label, $ModelId, $Trace)
     }
     $cause = switch -Regex ($Result.Text) {
         'Windows sandbox.*(?:failed|error)|(?:sandbox|elevated).{0,40}helper|CreateProcessAsUserW|sandbox setup failed' { 'fallo de arranque del sandbox de Windows'; break }
@@ -362,7 +367,7 @@ function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, 
     $criteria = if (($autonomous -or $KeepFrontend) -and $Phase -in @(2, 3, 5)) { Get-AcceptanceSection }
     $controls = if ($autonomous) { (Get-ControlSnapshot -AllowScope:($Phase -eq 1)) -join $nl }
     $arguments = Get-CodexArgs $Phase $outputFile $Prompt
-    $result = Invoke-Logged 'codex' $arguments $trace
+    $result = Invoke-Logged $codexExecutable $arguments $trace
     if ((Invoke-Git rev-parse HEAD) -ne $head) { throw 'Cambió HEAD fuera del commit controlado por el ejecutor.' }
     if (!(Test-Path -LiteralPath $runPath) -or (Get-FileHash -LiteralPath $runPath).Hash -ne $before) {
         throw "Un proceso externo modificó $runRelative."
@@ -386,7 +391,7 @@ function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, 
     Assert-PanelRunning
     $hasProposal = $autonomous -and $Phase -ne 4 -and (Test-Path -LiteralPath (Join-Path $logs "$id-propuesta.json") -PathType Leaf)
     try {
-        Assert-Process $result "Codex $id fase $Phase" $trace
+        Assert-Process $result "Codex $id fase $Phase" $trace $phaseProfiles[[string]$Phase].model
     } catch {
         if (!$hasProposal -or !$_.Exception.Data['AutoTransient']) { throw }
         $batch.events.Add("$id · llegó una propuesta antes de interrumpirse el transporte. $trace")
@@ -660,7 +665,11 @@ function Show-Plan($Phase) {
     $extra = if ($Phase -eq 1) { "Ruta para guardar la lista de alcance: scripts/auto/logs/$id-alcance.txt." } else { '' }
     $prompt = Get-PhasePrompt $Phase $extra
     if ($Phase -eq 4) {
-        if ($autonomous) { Write-Host 'Dos sesiones codex exec --sandbox read-only con esquemas, sobre el mismo rango.'; return }
+        if ($autonomous) {
+            $profile = $phaseProfiles['4']
+            Write-Host "Dos sesiones codex exec --sandbox read-only con $($profile.model) · esfuerzo $($profile.reasoningEffort) y esquemas, sobre el mismo rango."
+            return
+        }
         $prompt = "Si la fase 3 requiere revisión. $prompt"
         switch ($reviewer) {
             'manual' { Write-Host ('& scripts/revision.ps1 -Base <base> -Final <commit> -OutputPath "scripts/auto/logs/{0}/revision.md"' -f $id); return }
@@ -669,7 +678,8 @@ function Show-Plan($Phase) {
     }
     $arguments = Get-CodexArgs $Phase (Join-Path $logs "$id-f$Phase.md") $prompt
     $quoted = $arguments | ForEach-Object { "'" + $_.Replace("'", "''") + "'" }
-    Write-Host ("codex " + ($quoted -join ' '))
+    $command = if ($codexExecutable -eq 'codex') { 'codex' } else { "& '" + $codexExecutable.Replace("'", "''") + "'" }
+    Write-Host ($command + " " + ($quoted -join ' '))
 }
 
 function Read-Scope($Path) {
@@ -699,7 +709,7 @@ function Invoke-Module {
     }
 
     try {
-        if ($run.parada_dura -and !$ResolverParada -and !($Aceptar -and $run.parada_dura -eq 'aceptacion_humana') -and !$Fallo) {
+        if ($run.parada_dura -and !$resolveForModule -and !($acceptForModule -and $run.parada_dura -eq 'aceptacion_humana') -and !$Fallo) {
             $batch.result = 'parada dura'
             $batch.message = $run.motivo
             $batch.exitCode = 2
@@ -723,7 +733,7 @@ function Invoke-Module {
             return
         }
         Assert-Decisions
-        if ($ResolverParada -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
+        if ($resolveForModule -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
             ($autonomous -or $reviewer -ne 'manual' -or !(Test-PanelReviewChange))) {
             $batch.result = 'parada dura'
             $batch.exitCode = 2
@@ -732,7 +742,7 @@ function Invoke-Module {
             Write-Host $batch.message
             return
         }
-        if ($ResolverParada -and $run.parada_dura -and $run.parada_dura -ne 'aceptacion_humana') {
+        if ($resolveForModule -and $run.parada_dura -and $run.parada_dura -ne 'aceptacion_humana') {
             Complete-Pending $run.pendiente_id
             if ($run.parada_dura -ne 'cuota_agotada') { $journal.proposal = $null }
             $run.parada_dura = $null
@@ -745,7 +755,7 @@ function Invoke-Module {
         $scopeFile = Join-Path $logs "$id-alcance.txt"
         $closureFiles = @('context.md', $reviewRelative) + $decisionFiles
         if ($journal.ui -eq 'pendiente' -and $run.fase -in @(3, 5)) {
-            if (!$Aceptar) {
+            if (!$acceptForModule) {
                 if (!$run.parada_dura) {
                     Show-UIAcceptance
                     Stop-Auto 'aceptacion_humana' $uiWaitReason "Prueba los criterios de $ficha y usa Aceptar $id."
@@ -1018,6 +1028,7 @@ try {
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
     $fields = @{}
     $known = @('Autónomo', 'Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
+    foreach ($number in (1..5)) { $known += @("Modelo fase $number", "Esfuerzo fase $number") }
     foreach ($line in ($tanda -split '\r?\n')) {
         if (!$line.Trim()) { continue }
         if ($line -notmatch '^([^:]+):\s*(.*?)\s*$') { throw "Línea inválida en docs/tanda.md: $line" }
@@ -1037,9 +1048,32 @@ try {
     }
     if (($fields['Aviso'] ?? 'no') -cnotin @('sí', 'no')) { throw '«Aviso» debe ser sí o no.' }
     if (($fields['Chat de revisión'] ?? 'chatgpt') -cnotin @('chatgpt', 'claude')) { throw '«Chat de revisión» debe ser chatgpt o claude.' }
-    if ($model -cnotmatch '^[A-Za-z0-9][A-Za-z0-9._:/-]*$') { throw 'Configura un identificador válido en «Modelo» de docs/tanda.md.' }
-    if ($effort -cnotin @('default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')) {
-        throw '«Esfuerzo» debe ser default, none, minimal, low, medium, high, xhigh, max o ultra.'
+    $modelPattern = '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$'
+    $efforts = @('default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
+    if ($model -ceq 'auto' -or $model -cnotmatch $modelPattern) { throw 'Configura un identificador válido en «Modelo» de docs/tanda.md.' }
+    if ($effort -cnotin $efforts) { throw '«Esfuerzo» debe ser default, none, minimal, low, medium, high, xhigh, max o ultra.' }
+    $phaseProfiles = @{}
+    $hasProfiles = $false
+    foreach ($number in (1..5)) {
+        $modelKey = "Modelo fase $number"
+        $effortKey = "Esfuerzo fase $number"
+        if ($fields.ContainsKey($modelKey) -or $fields.ContainsKey($effortKey)) { $hasProfiles = $true }
+        $phaseModel = $fields[$modelKey] ?? $model
+        $phaseEffort = $fields[$effortKey] ?? $effort
+        if ($phaseModel -cnotmatch $modelPattern -or $phaseEffort -cnotin ($efforts + 'auto')) {
+            throw "Modelo o esfuerzo inválido para la fase $number en docs/tanda.md."
+        }
+        $phaseProfiles[[string]$number] = @{ model = $phaseModel; reasoningEffort = $phaseEffort }
+    }
+    $codexExecutable = 'codex'
+    if ($hasProfiles) {
+        $preferences = @{ model = $model; reasoningEffort = $effort; phaseProfiles = $phaseProfiles } | ConvertTo-Json -Depth 4 -Compress
+        $planOutput = $preferences | & node scripts/panel/models.mjs --plan 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar la configuración de Codex. $($planOutput -join $nl)" }
+        $modelPlan = $planOutput | ConvertFrom-Json -AsHashtable
+        $codexExecutable = $modelPlan.executable
+        $phaseProfiles = $modelPlan.profiles
+        if ($modelPlan.warning) { Write-Warning $modelPlan.warning }
     }
     if ($uiMode -cnotin @('manual', 'delegada', 'automática')) { throw '«Aceptación UI» debe ser manual, delegada o automática.' }
     $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
@@ -1085,6 +1119,7 @@ try {
         $Modulo = $Aceptar
     }
     if ($ResolverParada -and (!$Modulo -or $Aceptar -or $Fallo)) { throw '«-ResolverParada» requiere -Modulo Mxx y una resolución ya comprobada.' }
+    if ($ContinuarTanda -and (!$Aceptar -and !$ResolverParada)) { throw '«-ContinuarTanda» requiere -Aceptar o -ResolverParada.' }
     if ($Modulo) {
         $Modulo = $Modulo.ToUpperInvariant()
         if ($Modulo -notin $modules) { throw "$Modulo queda fuera de la tanda autorizada por docs/tanda.md." }
@@ -1098,12 +1133,16 @@ try {
                 }
             }
         }
-        $modules = @($Modulo)
+        $modules = if ($ContinuarTanda) {
+            @($modules | Select-Object -Skip ([array]::IndexOf($modules, $Modulo)))
+        } else { @($Modulo) }
     }
 
     $description = if ($autonomous) { 'dos revisiones Codex' } else { "revisión $reviewer" }
     Write-Host "Tanda hasta $limit · $description"
     foreach ($id in $modules) {
+        $acceptForModule = $Aceptar -and $id -eq $Modulo
+        $resolveForModule = $ResolverParada -and $id -eq $Modulo
         Assert-PanelRunning
         $ficha = "docs/modules/$id.md"
         $runRelative = "docs/runs/$id.json"
@@ -1116,10 +1155,10 @@ try {
             [ordered]@{ fase = 1; estado = 'pendiente'; motivo = ''; commit = $null; pruebas = 'sin ejecutar'
                 revision = 'no aplica'; revision_forzada = $false; actualizado = $null }
         }
-        $uiCheckpoint = if (($Aceptar -or $run.fase -in @(3, 5)) -and (Test-Path -LiteralPath $journalPath)) {
+        $uiCheckpoint = if (($acceptForModule -or $run.fase -in @(3, 5)) -and (Test-Path -LiteralPath $journalPath)) {
             (Get-Content -Raw -LiteralPath $journalPath | ConvertFrom-Json -AsHashtable).ui
         }
-        if ($Aceptar -and ($run.fase -lt 3 -or $run.estado -eq 'hecho' -or $uiCheckpoint -notin @('pendiente', 'aceptada'))) {
+        if ($acceptForModule -and ($run.fase -lt 3 -or $run.estado -eq 'hecho' -or $uiCheckpoint -notin @('pendiente', 'aceptada'))) {
             throw "$id carece de una aceptación de interfaz que se pueda reanudar."
         }
         if ($Fallo -and ($run.fase -notin @(3, 5) -or $run.estado -ne 'parado' -or $uiCheckpoint -cne 'pendiente')) {
@@ -1145,12 +1184,12 @@ try {
             break
         }
         if ($Simulacro) {
-            if ($run.parada_dura -and !$ResolverParada -and !$Aceptar) {
+            if ($run.parada_dura -and !$resolveForModule -and !$acceptForModule) {
                 Write-Host "$id — parada dura: $($run.motivo) Consulta docs/pendientes.md."
                 break
             }
             if ($uiCheckpoint -eq 'pendiente') {
-                if (!$Aceptar) {
+                if (!$acceptForModule) {
                     Show-UIAcceptance
                     break
                 }

@@ -4,10 +4,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PanelError, atomicWrite, exactFields, readDecisions, readModules, readRuns, readSettings,
-  readFlowDecisions, readPending, resolveDecision, saveSettings } from './state.mjs';
+import { PanelError, atomicWrite, exactFields, readModules, readRuns, readSettings,
+  readFlowDecisions, readPending, saveSettings } from './state.mjs';
 import { isReviewStop, prepareReview, reviewTargets, saveReview } from './review.mjs';
 import { createModelCatalog } from './models.mjs';
+import { createDecisionResponses, readInbox } from './inbox.mjs';
 import { executorLocked, jobFiles, jobState, startJob } from './jobs.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,6 +23,7 @@ const tokenBytes = Buffer.from(token);
 const maxBody = 128 * 1024;
 const actions = new Set(['settings', 'start', 'stop', 'accept', 'fail', 'decision', 'prepare-review', 'review-result', 'resolve-stop']);
 let actionBusy = false;
+const decisionResponses = createDecisionResponses(root, logDir, batchActive);
 
 function send(response, status, body, type = 'application/json; charset=utf-8') {
   response.writeHead(status, {
@@ -37,21 +39,34 @@ function buildPanel() {
   });
 }
 
-function getHTML() {
+function getRoadmapHTML() {
   const output = join(root, 'docs/roadmap.html');
   if (!existsSync(output)) buildPanel();
-  let html = readFileSync(output, 'utf8');
-  if (!html.includes("form-action 'none'") || !html.includes('<h1>Roadmap</h1>') || !html.includes('</body>')) {
+  return readFileSync(output, 'utf8');
+}
+
+function getHTML() {
+  const roadmap = getRoadmapHTML();
+  const main = roadmap.indexOf('<h1>Roadmap</h1>');
+  const noscript = roadmap.indexOf('<noscript>', main);
+  const scripts = roadmap.indexOf('<script type="application/json" id="roadmap-data">', noscript);
+  const bodyEnd = roadmap.lastIndexOf('</body>');
+  if (!roadmap.includes("form-action 'none'") || main < 0 || noscript < 0 || scripts < 0 || bodyEnd < scripts) {
     throw new Error('Formato inesperado del HTML del roadmap.');
   }
+
   const css = readFileSync(join(here, 'actions.css'), 'utf8');
   const controls = readFileSync(join(here, 'actions.html'), 'utf8');
   const script = readFileSync(join(here, 'actions.js'), 'utf8');
-  html = html.replace("form-action 'none'", "form-action 'none'; connect-src 'self'");
-  html = html.replace('</head>', () => '<style>' + css + '</style>\n</head>');
-  html = html.replace('<h1>Roadmap</h1>', () => '<h1>Roadmap</h1>\n' + controls);
-  return html.replace('</body>', () => '<script type="application/json" id="duostudy-panel-session">' +
-    JSON.stringify({ token }) + '</script>\n<script>' + script + '</script>\n</body>');
+  const html = roadmap.slice(0, main) + controls + '\n    ' +
+    roadmap.slice(noscript, scripts) + roadmap.slice(bodyEnd);
+  return html
+    .replace("form-action 'none'", "form-action 'none'; connect-src 'self'")
+    .replace('<title>Roadmap · DuoStudy</title>', '<title>Panel de tanda · DuoStudy</title>')
+    .replace('Activa JavaScript para consultar las vistas del roadmap.', 'Activa JavaScript para usar el panel de DuoStudy.')
+    .replace('</head>', () => '<style>' + css + '</style>\n</head>')
+    .replace('</body>', () => '<script type="application/json" id="duostudy-panel-session">' +
+      JSON.stringify({ token }) + '</script>\n<script>' + script + '</script>\n</body>');
 }
 
 function authenticate(request) {
@@ -90,9 +105,13 @@ function awaitingUI(run) {
     (run.fase === 3 && run.motivo === 'pendiente de aceptación en navegador' && !run.commit));
 }
 
-function assertIdle() {
+function batchActive() {
   const locked = executorLocked(logDir);
-  if (locked || jobState(logDir, locked)?.active || actionBusy) throw new PanelError('Hay una tanda o una acción en curso.');
+  return Boolean(locked || jobState(logDir, locked)?.active || actionBusy);
+}
+
+function assertIdle() {
+  if (batchActive()) throw new PanelError('Hay una tanda o una acción en curso.');
 }
 
 async function stateData() {
@@ -102,8 +121,8 @@ async function stateData() {
   const runs = readRuns(root, modules);
   const locked = executorLocked(logDir);
   return {
-    settings, modules, runs, locked, job: jobState(logDir, locked), modelCatalog,
-    decisions: readDecisions(root), flowDecisions: readFlowDecisions(root), pending: readPending(root),
+    settings, runs, locked, job: jobState(logDir, locked), modelCatalog,
+    ...readInbox(root, modules, runs, readPending(root), decisionResponses.snapshot()), flowDecisions: readFlowDecisions(root),
     reviews: reviewTargets(root, runs, settings),
   };
 }
@@ -127,8 +146,9 @@ async function doAction(action, data) {
     return 'Parada solicitada. El ejecutor terminará la operación en curso y guardará el punto de control.';
   }
 
+  if (action === 'decision') return decisionResponses.submit(data);
   assertIdle();
-  if (action === 'decision') return refresh(resolveDecision(root, data));
+  decisionResponses.apply();
   const modules = readModules(root);
   if (action === 'settings') {
     const catalog = await getModelCatalog();
@@ -152,7 +172,7 @@ async function doAction(action, data) {
     const runs = readRuns(root, modules);
     const limit = modules.findIndex(({ id }) => id === settings.limit);
     const first = data.id || modules.slice(0, limit + 1).find(({ id }) => runs[id]?.estado !== 'hecho')?.id;
-    if (runs[first]?.parada_dura) throw new PanelError('Atiende la parada en «Pendientes de ti» antes de continuar.');
+    if (runs[first]?.parada_dura) throw new PanelError('Atiende la parada en «Pendientes» antes de continuar.');
     return startJob(root, logDir, args, data.id);
   }
   exactFields(data, action === 'fail' ? ['id', 'note'] : action === 'review-result' ? ['id', 'result'] : ['id']);
@@ -166,12 +186,12 @@ async function doAction(action, data) {
     if (isReviewStop(run) && !reviewTargets(root, { [data.id]: run }, settings)[0]?.resultReady) {
       throw new PanelError('Guarda el dictamen manual del rango revisado antes de confirmar la resolución.');
     }
-    return startJob(root, logDir, ['-Modulo', data.id, '-ResolverParada'], data.id);
+    return startJob(root, logDir, ['-Modulo', data.id, '-ResolverParada', '-ContinuarTanda'], data.id);
   }
   if (action === 'accept' || action === 'fail') {
     const run = readRuns(root, modules)[data.id];
     if (!awaitingUI(run)) throw new PanelError('El módulo no espera aceptación en navegador.');
-    if (action === 'accept') return startJob(root, logDir, ['-Aceptar', data.id], data.id);
+    if (action === 'accept') return startJob(root, logDir, ['-Aceptar', data.id, '-ContinuarTanda'], data.id);
     if (run.fase !== 3 || run.commit) throw new PanelError('Registra el resultado con la acción indicada en «Pendientes de ti».');
     if (typeof data.note !== 'string' || !data.note.trim() || data.note.length > 2000 || /\u0000/u.test(data.note)) {
       throw new PanelError('Escribe una nota de entre 1 y 2000 caracteres.');
@@ -208,7 +228,7 @@ const server = createServer(async (request, response) => {
   const action = path?.startsWith('/api/') ? path.slice(5) : '';
   try {
     if (request.method === 'GET' && (path === '/' || path === '/roadmap.html' || path === '/docs/roadmap.html')) {
-      return send(response, 200, getHTML(), 'text/html; charset=utf-8');
+      return send(response, 200, path === '/' ? getHTML() : getRoadmapHTML(), 'text/html; charset=utf-8');
     }
     if ((request.method === 'GET' && action === 'state') || (request.method === 'POST' && actions.has(action))) {
       if (!authenticate(request)) return send(response, 403, { message: 'Token inválido.' });
@@ -234,3 +254,10 @@ server.on('error', (error) => {
   process.exitCode = 1;
 });
 server.listen(port, '127.0.0.1', () => console.log('Panel local disponible en ' + origin));
+setInterval(() => {
+  try {
+    decisionResponses.apply();
+  } catch (error) {
+    console.error('No se pudieron aplicar las respuestas pendientes. ' + error.message);
+  }
+}, 3000).unref();
