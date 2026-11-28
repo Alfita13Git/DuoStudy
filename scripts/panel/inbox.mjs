@@ -168,11 +168,19 @@ export function readInbox(root, modules, runs, rawPending, responses) {
     return { ...module, ...moduleDetails(root, module.id, criteria.get(module.id) ?? null), dependencies, blockedBy };
   });
   const byId = new Map(enriched.map(module => [module.id, module]));
+  const modulesByDecision = new Map();
+  for (const [module, run] of Object.entries(runs)) {
+    for (const key of run.decision_ids ?? []) {
+      if (!modulesByDecision.has(key)) modulesByDecision.set(key, []);
+      modulesByDecision.get(key).push(module);
+    }
+  }
   const decisions = readDecisions(root).map(entry => ({
-    ...enrichDecision(root, entry), affected: affectedModules(entry.blocks, enriched),
+    ...enrichDecision(root, entry),
+    affected: [...new Set([...affectedModules(entry.blocks, enriched), ...(modulesByDecision.get(entry.id) ?? [])])],
   })).map(entry => ({ ...entry, ...responses.status(entry) }));
   const ledger = tableRows(optionalText(join(root, 'docs', 'decisions.md')), ledgerFields) ?? [];
-  const answered = new Set(ledger.filter(([, , state]) => state === 'acordado').map(([id]) => id));
+  const answered = new Set(ledger.filter(([, , state]) => ['acordado', 'técnica (auto)'].includes(state)).map(([id]) => id));
   const resolved = new Set(decisions.filter(({ state, id }) => state === 'resuelta' && answered.has(id)).map(({ id }) => id));
   const resumableDecisions = Object.entries(runs).filter(([id, run]) =>
     run.parada_dura && run.decision_ids?.length && run.decision_ids.every(key => resolved.has(key)) &&

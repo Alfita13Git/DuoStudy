@@ -206,7 +206,7 @@ export function readDecisions(root) {
 export function readFlowDecisions(root) {
   const rows = tableRows(read(root, ledgerFile), ledgerFields);
   if (!rows) throw new PanelError('Tabla inválida en ' + ledgerFile + '.');
-  return rows.filter(([, , state]) => state.toLowerCase() === 'provisional (auto)')
+  return rows.filter(([, , state]) => ['provisional (auto)', 'técnica (auto)'].includes(state.toLowerCase()))
     .map(([id, text, , date, module, source]) => ({ id, text, date, module, source }));
 }
 

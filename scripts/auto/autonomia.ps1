@@ -258,21 +258,55 @@ function Read-DecisionLedger {
     return $ledger
 }
 
+function Find-QueuedStudyRule($Proposal) {
+    $question = ($Proposal.pregunta.Trim() -replace '[¿?]', '' -replace '\s+', ' ').Trim()
+    $lines = Get-Content -LiteralPath 'docs/cola-decisiones.md'
+    foreach ($line in $lines) {
+        if ($line -notmatch '^\s*\|.*\|\s*$') { continue }
+        $row = $line.Trim().Trim('|') -split '(?<!\\)\|'
+        if ($row.Count -ne 5 -or $row[4].Trim() -notin @('pendiente', 'resuelta')) { continue }
+        $previous = ($row[1].Trim() -replace '[¿?]', '' -replace '\s+', ' ').Trim()
+        if ($row[0].Trim() -ieq $Proposal.id -or $previous -ieq $question) {
+            return @{ Id = $row[0].Trim(); State = $row[4].Trim() }
+        }
+    }
+}
+
+function Apply-RecordedProposal([string]$DecisionId) {
+    if ($journal.lastAppliedProposal -ceq $DecisionId) {
+        Stop-Auto 'formato' "La fase insiste en volver a proponer $DecisionId pese al acuerdo registrado." 'Consulta el acuerdo y el registro de la fase.'
+    }
+    $journal.lastAppliedProposal = $DecisionId
+    $journal.proposal = $null
+    Save-Run 'en curso' "Se aplica la decisión ya registrada $DecisionId." -Remember
+}
+
 function Resolve-ProposedDecision($Proposal) {
     $ledger = Read-DecisionLedger
-    if ($Proposal.id -is [string] -and $ledger -cmatch ('(?m)^\s*\|\s*' + [regex]::Escape($Proposal.id) + '\s*\|')) {
-        Stop-Auto 'desacuerdo' "La fase volvió a proponer la decisión registrada $($Proposal.id)." 'Comprueba si se puede continuar con la decisión documentada.'
+    if ($Proposal.id -is [string] -and $ledger -match ('(?m)^\s*\|\s*' + [regex]::Escape($Proposal.id) +
+        '\s*\|.*\|\s*(?:acordado|técnica \(auto\)|provisional(?: \(auto\))?)\s*\|')) {
+        Apply-RecordedProposal $Proposal.id
+        return
     }
     $choice = Invoke-WithAutoRetry "decision-$($Proposal.id)" { Resolve-AutoDecision $Proposal }
     $header = '| ID | Pregunta | Recomendación | Bloquea | Estado |'
-    if ($choice.Status -ne 'provisional') {
-        $queue = [IO.File]::ReadAllText((Join-Path $repo 'docs/cola-decisiones.md'))
-        if ($queue -cnotmatch ('(?m)^\s*\|\s*' + [regex]::Escape($choice.Id) + '\s*\|')) {
+    if ($choice.Status -eq 'fuera_de_alcance') {
+        Stop-Auto 'alcance' "La propuesta $($choice.Id) supera el alcance autorizado." 'Comprueba qué parte del trabajo se puede completar con el alcance vigente.'
+    }
+    if ($choice.Status -eq 'irreversible') {
+        $existing = Find-QueuedStudyRule $Proposal
+        if ($existing -and $existing.State -eq 'resuelta') {
+            Apply-RecordedProposal $existing.Id
+            return
+        }
+        if (!$existing) {
             Add-MarkdownRow 'docs/cola-decisiones.md' $header @(
                 $choice.Id, $choice.Question, $choice.Recommendation, ($choice.Modules -join ', '), 'pendiente'
             )
+            Save-TandaDecisionOptions $Proposal $choice
+        } else {
+            $choice.Id = $existing.Id
         }
-        Save-TandaDecisionOptions $Proposal $choice
         $decisionTrace = Join-Path $logs "$($choice.Id)-analisis.md"
         Write-Text $decisionTrace ("# $($choice.Id) · $($choice.Status)$nl$nl$($choice.Question)$nl$nl$($choice.Reasons)$nl")
         $batch.evidence.Add("scripts/auto/logs/$($choice.Id)-analisis.md")
@@ -280,11 +314,11 @@ function Resolve-ProposedDecision($Proposal) {
         $judgment = if ($choice.Status -eq 'irreversible') { 'Requiere una decisión humana' } else { 'Los análisis discrepan o plantean una objeción de riesgo' }
         Stop-Auto $choice.Status "Decisión bloqueante $($choice.Id). $judgment. $($choice.Question)" ($choice.Action + " Consulta scripts/auto/logs/$($choice.Id)-analisis.md.") @($choice.Id)
     }
-    $reason = "$($choice.Question) — $($choice.Recommendation). $($choice.Reasons)"
+    $reason = "$($choice.Recommendation) $($choice.Reasons)"
     Add-MarkdownRow 'docs/decisions.md' '| ID | Decisión (texto literal) | Estado | Fecha | Módulo | Fuente |' @(
-        $choice.Id, $reason, 'provisional (auto)', [DateTimeOffset]::Now.ToString('yyyy-MM-dd'), $id, 'tanda autónoma · tres sesiones'
+        $choice.Id, $reason, 'técnica (auto)', [DateTimeOffset]::Now.ToString('yyyy-MM-dd'), $id, 'tanda autónoma · criterio técnico'
     )
     $batch.decisions.Add("$($choice.Id) · $reason")
     $journal.proposal = $null
-    Save-Run 'en curso' "Decisión provisional $($choice.Id) registrada." -Remember
+    Save-Run 'en curso' "Decisión técnica $($choice.Id) registrada. La fase comprobará la solución." -Remember
 }

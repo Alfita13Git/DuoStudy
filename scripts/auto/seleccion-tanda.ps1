@@ -31,7 +31,7 @@ function Read-TandaDecisions {
     foreach ($line in Get-Content -LiteralPath 'docs/decisions.md') {
         if ($line -notmatch '^\s*\|.*\|\s*$') { continue }
         $fields = $line.Trim().Trim('|') -split '(?<!\\)\|'
-        if ($fields.Count -ne 6 -or $fields[2].Trim() -ne 'acordado') { continue }
+        if ($fields.Count -ne 6 -or $fields[2].Trim() -notin @('acordado', 'técnica (auto)')) { continue }
         $key = $fields[0].Trim()
         if ($decisions.ContainsKey($key)) { $decisions[$key].hasAnswer = $true }
     }

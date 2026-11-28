@@ -41,7 +41,7 @@ Si **Confirmar y continuar** apunta a un módulo estacionado y otro candidato oc
 
 ## Paradas y resolución
 
-- **Decisiones.** La cola conserva una pregunta compartida con todos los módulos afectados. El panel registra la respuesta humana y las decisiones `provisional (auto)` se muestran con sus razones y fecha. Si hay desacuerdo de clasificación, veto de riesgo o falta de mayoría, revisa la pregunta y las opciones antes de responder.
+- **Decisiones.** Pendientes muestra una consulta por regla abierta del flujo principal de estudio. La pregunta incluye entre dos y tres opciones, sus efectos y una recomendación. Una consulta repetida reutiliza la existente. Los acuerdos se aplican desde el registro. Las soluciones técnicas dentro del alcance se registran como `técnica (auto)` y se verifican con las pruebas del módulo.
 - **Navegador.** El informe indica qué criterio queda por revisar y guarda los que pasaron en `docs/evidence/Mxx/`. Usa **Aceptar y continuar** o `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx -ContinuarTanda` después de verificar los pendientes del diff indicado.
 - **Revisión.** En modo autónomo, dos revisores con hallazgos técnicos vuelven a la corrección y a las pruebas. Cada candidato corregido requiere dos revisiones nuevas antes de cerrar. Si una corrección queda sin cambios comprobables o los revisores discrepan, el motivo aparece en **Ejecución → Incidencias de ejecución**. **Pendientes** se reserva para decisiones que requieren respuesta.
 - **Git y pruebas.** Retén el trabajo encontrado. Revisa `git status`, la ficha y el checkpoint. Un hook o estado fuera de alcance pide que el operador resuelva la causa. Con pruebas fallidas, corrige dentro del alcance y consulta las trazas de ambos intentos.

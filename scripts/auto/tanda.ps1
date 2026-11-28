@@ -367,11 +367,11 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '',
     $key = "codex-f$Phase$Suffix"
     $proposalFile = Join-Path $logs "$id-propuesta.json"
     $instruction = @(
-        'El ejecutor es el único escritor de la cola y de docs/decisions.md. Lee los acuerdos existentes.'
-        "Si surge una decisión sin resolver, detén el trabajo antes de aplicarla y escribe una sola propuesta JSON en $proposalFile."
-        'Campos: id (D-M99-abc), pregunta, categoria, modulos y opciones (de una a tres alternativas útiles, al menos dos si es reversible). Cada opción lleva id, texto y razon breve. La recomendación va primero.'
-        'Categorías: reversible, modelo-de-datos, exportacion, borrado, seguridad, coste, transversal, irreversible.'
-        'modulos es una lista de IDs Mxx, tramos Mxx–Myy o todos. Señala categorías reservadas aunque el cambio parezca pequeño.'
+        'Antes de proponer nada, compara el alcance con docs/decisions.md, docs/cola-decisiones.md, architecture_and_requirements.md y la ficha. Aplica los acuerdos existentes; no vuelvas a preguntarlos, incluido R11 para M08.'
+        "Solo detén la parte afectada si falta una regla importante del flujo principal de estudio y hay dos o tres opciones realmente viables que cambian cómo estudia el usuario. Escribe una propuesta JSON en $proposalFile; avanza antes en el trabajo independiente que ya esté autorizado."
+        'Para esa consulta usa categoria flujo-principal. Describe qué regla falta y qué cambia para quien estudia. Cada opción lleva id, texto y razon sobre su efecto para el usuario. La recomendación va primero. Usa un id estable por requisito, sin número de módulo o fase, y reutiliza el id de la cola para el mismo requisito.'
+        'Decide detalles de interfaz, funciones secundarias y soluciones de seguridad, protección, integridad y persistencia dentro del alcance. Si hay una decisión técnica relevante que el ejecutor deba registrar, usa tecnica, con la alternativa recomendada primero. No cambies políticas acordadas, borres datos ni amplíes permisos, costes o alcance sin autorización.'
+        'Campos: id, pregunta, categoria, modulos y opciones. modulos indica IDs Mxx, tramos Mxx–Myy o todos. No se exige ninguna propuesta por fase.'
         'Si se registra una decisión provisional, la siguiente sesión retomará esta misma fase desde el registro.'
     ) -join $nl
     if ($journal.proposal) {
@@ -995,7 +995,7 @@ function Invoke-Module {
                             Save-Run 'en curso' 'Nueva corrección técnica a partir de la última revisión.' -Remember
                         }
                         if (!$journal.correction) {
-                            $extra = "Verifica y corrige los hallazgos del último intervalo de $reviewRelative dentro del alcance: $($moduleFiles -join ', '). Conserva los acuerdos previos. Si hace falta una decisión nueva de seguridad, datos o alcance, propónla antes de elegir. No actualices context.md ni cierres el módulo. Documenta qué hallazgos descartas y por qué."
+                            $extra = "Verifica y corrige los hallazgos del último intervalo de $reviewRelative dentro del alcance: $($moduleFiles -join ', '). Aplica los acuerdos y las decisiones técnicas registrados. Pregunta solo por reglas clave del flujo de estudio que sigan abiertas. No actualices context.md ni cierres el módulo. Documenta qué hallazgos descartas y por qué."
                             $null = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $allowed '-correccion'
                             $journal.correction = 'preparada'
                             Save-Run 'en curso' 'Ciclo de corrección verificado en Git.' -Remember

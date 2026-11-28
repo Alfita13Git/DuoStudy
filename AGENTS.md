@@ -112,7 +112,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Implementar los módulos del roadmap dentro del límite autorizado en [docs/tanda.md](docs/tanda.md). La aceptación es delegada salvo cuando se exige la aceptación manual en navegador. Ese fichero es la única fuente de autorización de tanda.
 - Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
 - Con «Autónomo: no», adoptar la recomendación reversible, marcarla «provisional» en `docs/decisions.md` y seguir.
-- Escalar al usuario las decisiones irreversibles o que afectan a varios módulos.
+- Consultar al usuario solo por una regla clave del flujo principal de estudio todavía abierta, con dos o tres alternativas viables que cambien cómo estudia. Aplicar los acuerdos existentes. Resolver los detalles técnicos dentro del alcance y registrar las incidencias fuera de alcance en Ejecución.
 - La cuota restante se consulta en Codex. Con 5 h al 3 % o menos, guarda el punto de control y espera hasta confirmar el 100 % y más del 1 % semanal para reanudar automáticamente. **Continuar** reanuda desde el punto guardado con una lectura nueva que confirme más del 3 % en 5 h y más del 1 % semanal. Al 1 % semanal o menos termina el ciclo y exige reanudación manual. El límite semanal tiene prioridad. Ante lectura incompleta, conserva el punto de control y consulta de nuevo antes de invocar IA. Los fallos de transporte mantienen su política de reintentos.
 - Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
 - Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
@@ -121,7 +121,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 ## Ejecución automática
 
 - Consulta [docs/tanda.md](docs/tanda.md) y la [operación de la tanda autónoma](docs/operacion-autonoma.md). Registra los cambios de configuración de la tanda en un commit local.
-- Con «Autónomo: sí», reporta las decisiones nuevas al ejecutor usando su propuesta estructurada. Solo el ejecutor escribe la cola y el registro. Los acuerdos reversibles pasan por tres lecturas nuevas con veto de riesgo.
+- Con «Autónomo: sí», usa una propuesta estructurada con un identificador estable por requisito. Solo el ejecutor escribe la cola y el registro. Solo la categoría `flujo-principal` abre una consulta. Registra las soluciones técnicas y compruébalas con pruebas. Continúa las tareas independientes cuando una alternativa esté pendiente.
 - Con «Aceptación UI: automática», incluye un guion por criterio según [frontend/e2e/README.md](frontend/e2e/README.md). El ejecutor prueba el candidato y guarda evidencia. Los criterios pendientes quedan en la bandeja.
 - En modo autónomo cierra solo tras dos revisiones independientes OK. Si ambas detectan hallazgos técnicos, corrige, prueba y solicita dos revisiones nuevas del candidato actualizado. Repite mientras la corrección produzca cambios comprobables. Conserva las paradas por desacuerdo, cambios fuera de alcance o decisiones reservadas. Avanza solo por trabajos autorizados cuyas dependencias estén cerradas y cuyo árbol sea seguro.
 - Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
