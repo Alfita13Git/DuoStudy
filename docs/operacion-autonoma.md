@@ -26,7 +26,7 @@ En Windows puedes guardar [duostudy.localhost](http://duostudy.localhost/) como 
 
 ## Cuota de Codex
 
-Los porcentajes indican cuota restante de la cuenta utilizada por la CLI. Con un 3 % o menos en la ventana de cinco horas, la tanda guarda el módulo, la fase, las pruebas, la revisión, los cambios y el siguiente paso. Reanuda al verificar el 100 % de esa ventana y más del 1 % semanal. Durante la espera, **Continuar** pide una nueva lectura de cuota. Con un 1 % o menos de cuota semanal, la tanda guarda el mismo punto de control y termina el ciclo automático. Cuando quede más del 1 % semanal, pulsa **Continuar** para recuperar las opciones y el paso guardados. El límite semanal tiene prioridad. Si la cuota no se puede verificar, el ejecutor conserva el punto de control y vuelve a consultar antes de lanzar IA.
+Los porcentajes indican cuota restante de la cuenta utilizada por la CLI. Con un 3 % o menos en la ventana de cinco horas, la tanda guarda el módulo, la fase, las pruebas, la revisión, los cambios y el siguiente paso. Reanuda automáticamente al verificar el 100 % de esa ventana y más del 1 % semanal. **Continuar** pide una lectura nueva y reanuda desde el mismo punto si confirma más del 3 % en 5 h y más del 1 % semanal, aunque la ventana de cinco horas todavía no esté al 100 %. Con un 1 % o menos semanal, la tanda guarda el mismo punto de control y termina el ciclo automático. El límite semanal tiene prioridad. Si la cuota no se puede verificar, el ejecutor conserva el punto de control y vuelve a consultar antes de lanzar IA.
 
 Los fallos transitorios de transporte siguen teniendo reintentos con esperas de 15, 30, 45, 60, 90 y 120 minutos. Los fallos de cuenta, modelo o sandbox se revisan con el mensaje y el registro de la fase.
 

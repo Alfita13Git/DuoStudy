@@ -113,7 +113,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
 - Con «Autónomo: no», adoptar la recomendación reversible, marcarla «provisional» en `docs/decisions.md` y seguir.
 - Escalar al usuario las decisiones irreversibles o que afectan a varios módulos.
-- La cuota restante se consulta en Codex. Con 5 h al 3 % o menos, guarda el punto de control y espera hasta confirmar 100 % y más del 1 % semanal. Al 1 % semanal o menos termina el ciclo y permite reanudar con **Continuar** al recuperar cuota. El límite semanal tiene prioridad. Ante lectura incompleta, conserva el punto de control y consulta de nuevo antes de invocar IA. Los fallos de transporte mantienen su política de reintentos.
+- La cuota restante se consulta en Codex. Con 5 h al 3 % o menos, guarda el punto de control y espera hasta confirmar el 100 % y más del 1 % semanal para reanudar automáticamente. **Continuar** reanuda desde el punto guardado con una lectura nueva que confirme más del 3 % en 5 h y más del 1 % semanal. Al 1 % semanal o menos termina el ciclo y exige reanudación manual. El límite semanal tiene prioridad. Ante lectura incompleta, conserva el punto de control y consulta de nuevo antes de invocar IA. Los fallos de transporte mantienen su política de reintentos.
 - Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
 - Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
 - Mantener `context.md` con las secciones fijas y en 100 líneas como máximo; el histórico va a `docs/log/`.

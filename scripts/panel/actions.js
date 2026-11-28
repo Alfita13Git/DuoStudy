@@ -243,6 +243,7 @@
     const quotaWaiting = autoWaiting() || (!running && Boolean(module) && quota.status === 'espera_5h');
     const weeklyLimit = Boolean(module) && !running && quota.status === 'limite_semanal';
     const weeklyMinimum = quota.limits?.weekly ?? 1;
+    const fiveHourMinimum = quota.limits?.fiveHour ?? 3;
     const startError = !running && job?.status === 'error_arranque';
     const stopped = !running && run?.estado === 'parado' && Boolean(run.parada_dura) &&
       !state.resumableDecisions?.includes(module?.id);
@@ -269,11 +270,8 @@
       const nextRead = running ? dateTime(quota.nextCheck) : '';
       setText(get('next'), label + (nextRead ? ' · Próxima lectura ' + nextRead : ''));
       reason = quota.reason;
-      nextStep = quota.status === 'espera_5h'
-        ? (running ? 'La tanda se reanudará al confirmar el 100 % de la ventana de 5 h y más del ' +
-            weeklyMinimum + ' % semanal. Pulsa Continuar para consultar ahora.'
-          : 'Pulsa Continuar para retomar el punto guardado. El ejecutor esperará hasta verificar el 100 % de la ventana de 5 h.')
-        : 'El ejecutor volverá a consultar la cuota antes de continuar.';
+      nextStep = 'Pulsa Continuar para reanudar si Codex confirma más del ' + fiveHourMinimum +
+        ' % de 5 h y más del ' + weeklyMinimum + ' % semanal.';
     } else if (waiting) {
       setPill('En espera', 'paused');
       const nextCheck = dateTime(waiting.hasta);
@@ -289,7 +287,8 @@
       setPill('Límite semanal', 'paused');
       setText(get('next'), label + (job ? ' · Tanda detenida' : ' · Tanda en espera'));
       reason = quota.reason;
-      nextStep = 'Pulsa Continuar cuando quede más del ' + weeklyMinimum + ' % semanal.';
+      nextStep = 'Pulsa Continuar cuando quede más del ' + weeklyMinimum + ' % semanal y más del ' +
+        fiveHourMinimum + ' % en 5 h.';
     } else if (needsAttention) {
       setPill(dependencyBlocked ? 'Espera dependencias' : decisionBlocked ? 'Decisión pendiente' : 'Detenida', 'paused');
       setText(get('next'), label + ' · Requiere tu intervención');

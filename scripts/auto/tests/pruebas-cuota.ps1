@@ -26,6 +26,22 @@ foreach ($case in $cases) {
     $requireFull = $outcome.requireFull
 }
 
+$manualCases = @(
+    @{ five = 82; week = 97; verified = $true; status = 'lista'; paused = $false }
+    @{ five = 4; week = 2; verified = $true; status = 'lista'; paused = $false }
+    @{ five = 3; week = 97; verified = $true; status = 'espera_5h'; paused = $true }
+    @{ five = 82; week = 1; verified = $true; status = 'limite_semanal'; paused = $true }
+    @{ five = 82; week = 97; verified = $false; status = 'cuota_no_verificable'; paused = $true }
+)
+foreach ($case in $manualCases) {
+    $reading = @{ verified = $case.verified; fiveHour = @{ remaining = $case.five }; weekly = @{ remaining = $case.week } }
+    $auto = Get-QuotaStatus $reading $true
+    $manual = Get-QuotaStatus $reading $true $true
+    if ($auto.status -eq 'lista' -or $manual.status -cne $case.status -or $manual.requireFull -ne $case.paused) {
+        throw "Reanudación manual inesperada con $($case.five) % de 5 h y $($case.week) % semanal: $($manual.status)."
+    }
+}
+
 $now = [DateTimeOffset]::Parse('2026-11-27T12:00:00Z')
 $reset = @{ fiveHour = @{ resetsAt = $now.AddMinutes(1).UtcDateTime } }
 if ((Get-QuotaNextCheck $reset 'espera_5h' $now) -ne $now.AddSeconds(62)) {
@@ -55,5 +71,22 @@ $quota = @{}
 Initialize-QuotaCycle $resume
 if ($quota.checkpoint.nextStep -cne 'Segunda revisión' -or $quota.resume.hastaFase -ne 4 -or !$quota.requireFull) {
     throw 'La recuperación perdió el siguiente paso, el límite de fase o la espera vigente.'
+}
+
+$pauseDirectory = Join-Path ([IO.Path]::GetTempPath()) ('DuoStudy-quota-' + [guid]::NewGuid().ToString('N'))
+$null = New-Item -ItemType Directory -Path $pauseDirectory
+$panelPath = Join-Path $pauseDirectory 'panel'
+function Assert-PanelRunning {}
+try {
+    [IO.File]::WriteAllText("$panelPath.revisar-cuota", 'Continuar')
+    if (!(Wait-QuotaClock ([DateTimeOffset]::Now.AddSeconds(2))) -or (Test-Path -LiteralPath "$panelPath.revisar-cuota")) {
+        throw 'Continuar debe solicitar exactamente una lectura manual.'
+    }
+    if (Wait-QuotaClock ([DateTimeOffset]::Now)) {
+        throw 'Una comprobación programada debe seguir el límite automático.'
+    }
+} finally {
+    [IO.File]::Delete("$panelPath.revisar-cuota")
+    [IO.Directory]::Delete($pauseDirectory)
 }
 'Política de cuota verificada.'

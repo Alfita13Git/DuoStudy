@@ -174,7 +174,7 @@ async function quotaState(saved, running) {
   const status = weekly?.remaining != null && weekly.remaining <= quotaLimits.weekly ? 'limite_semanal' :
     !verified ? 'cuota_no_verificable' : waitsForFull ? 'espera_5h' : 'lista';
   const reason = status === 'limite_semanal' ? 'Queda un ' + quotaLimits.weekly + ' % semanal o menos.' :
-    status === 'espera_5h' ? 'La ventana de 5 h debe llegar al 100 % restante antes de continuar.' : observed.reason;
+    status === 'espera_5h' ? 'La reanudación automática espera al 100 % de la ventana de 5 h.' : observed.reason;
   const interrupted = saved?.active === true && quotaWaiting.has(saved.status);
   return panelQuota({
     ...saved, status, active: false, fiveHour, weekly, checkedAt,
@@ -260,6 +260,12 @@ function refresh(message) {
   }
 }
 
+function requestQuotaResume(job, saved) {
+  if (!job?.active || job.stopping || saved?.active !== true || !quotaWaiting.has(saved.status)) return null;
+  atomicWrite(jobFiles(logDir, job.uuid).quotaCheck, 'Reanudación manual solicitada desde el panel.');
+  return 'La tanda comprobará la cuota y continuará desde el punto guardado si es suficiente.';
+}
+
 function continueBatch(data) {
   exactFields(data, [], ['id', 'hastaFase']);
   if (continuePending) return continuePending;
@@ -276,6 +282,8 @@ function continueBatch(data) {
     args.push('-HastaFase', String(data.hastaFase));
   }
   continuePending = (async () => {
+    const waiting = requestQuotaResume(jobState(logDir), readControl('cuota.json'));
+    if (waiting) return waiting;
     let opened = false;
     try {
       await ensureCodexDesktop(root);
@@ -289,12 +297,8 @@ function continueBatch(data) {
     const job = jobState(logDir, locked);
     const saved = readControl('cuota.json');
     if (locked || job?.active) {
-      if (job?.active && !job.stopping && saved?.active === true && quotaWaiting.has(saved.status)) {
-        atomicWrite(jobFiles(logDir, job.uuid).quotaCheck, 'Nueva consulta solicitada desde el panel.');
-        return 'El ejecutor volverá a consultar la cuota conservando la misma tanda.';
-      }
-      return opened ? 'La tanda ya está activa. Se conserva la ejecución en curso.' :
-        'La tanda sigue activa. Consulta el aviso de apertura de Codex.';
+      return requestQuotaResume(job, saved) ?? (opened ? 'La tanda ya está activa. Se conserva la ejecución en curso.' :
+        'La tanda sigue activa. Consulta el aviso de apertura de Codex.');
     }
     if (!args.length) {
       if (recoverableQuota(saved, true)) return startJob(root, logDir, ['-ReanudarCuota'], saved.moduleId ?? null);

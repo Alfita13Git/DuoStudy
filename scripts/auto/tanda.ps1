@@ -21,6 +21,7 @@ $quotaPath = Join-Path $logs 'cuota.json'
 $planPath = Join-Path $logs 'plan-tanda.json'
 $managedPath = Join-Path $logs 'tanda-runs-aparcados.json'
 $quota = @{}
+$manualQuotaResume = [bool]$ReanudarCuota
 $managedRuns = @{}
 $nl = [Environment]::NewLine
 $utf8 = [Text.UTF8Encoding]::new($false)

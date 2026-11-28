@@ -7,7 +7,7 @@ function Test-QuotaPercentage($Value) {
         $Value -ge 0 -and $Value -le 100
 }
 
-function Get-QuotaStatus($Reading, [bool]$RequireFull) {
+function Get-QuotaStatus($Reading, [bool]$RequireFull, [bool]$ManualResume = $false) {
     $five = $Reading.fiveHour.remaining
     $week = $Reading.weekly.remaining
     $fiveKnown = Test-QuotaPercentage $five
@@ -20,8 +20,8 @@ function Get-QuotaStatus($Reading, [bool]$RequireFull) {
         $detail = if ($Reading.reason) { ' ' + $Reading.reason }
         return @{ status = 'cuota_no_verificable'; requireFull = $RequireFull; reason = "Cuota no verificable.$detail" }
     }
-    if ($RequireFull -and $five -lt 100) {
-        return @{ status = 'espera_5h'; requireFull = $true; reason = 'La ventana de 5 h sigue en pausa hasta verificar el 100 % restante.' }
+    if ($five -le $quotaLimits.fiveHour -or ($RequireFull -and !$ManualResume -and $five -lt 100)) {
+        return @{ status = 'espera_5h'; requireFull = $true; reason = 'La reanudación automática espera al 100 % de la ventana de 5 h.' }
     }
     return @{ status = 'lista'; requireFull = $false; reason = '' }
 }
@@ -91,13 +91,14 @@ function Wait-QuotaClock([DateTimeOffset]$Until) {
         if ($panelPath -and (Test-Path -LiteralPath "$panelPath.revisar-cuota" -PathType Leaf)) {
             try {
                 [IO.File]::Delete("$panelPath.revisar-cuota")
-                return
+                return $true
             } catch {
                 # Si Windows mantiene ocupado el aviso, sigue el temporizador normal.
             }
         }
         Start-Sleep -Seconds ([Math]::Min(2, $remaining))
     }
+    return $false
 }
 
 function Set-QuotaCheckpoint($Step) {
@@ -116,11 +117,14 @@ function Set-QuotaCheckpoint($Step) {
 
 function Wait-ForQuota($Step) {
     if ($Simulacro) { return }
+    $manualResume = $script:manualQuotaResume
+    $script:manualQuotaResume = $false
     $haveWaited = $false
     while ($true) {
         Assert-PanelRunning
         $reading = Read-AvailableQuota
-        $policy = Get-QuotaStatus $reading ($quota.requireFull -eq $true)
+        $wasWaitingForFull = $quota.requireFull -eq $true
+        $policy = Get-QuotaStatus $reading $wasWaitingForFull $manualResume
         $oldStatus = $quota.status
         foreach ($key in $policy.Keys) { $quota[$key] = $policy[$key] }
         $quota.fiveHour = $reading.fiveHour
@@ -143,7 +147,13 @@ function Wait-ForQuota($Step) {
         Write-QuotaState
         if ($oldStatus -ne $policy.status) {
             if ($policy.status -eq 'lista') {
-                $batch.events.Add("$id · cuota verificada, se retoma el punto guardado.")
+                if ($manualResume -and $wasWaitingForFull -and $reading.fiveHour.remaining -lt 100) {
+                    $message = 'Reanudación manual con cuota verificada. Se retoma el punto guardado.'
+                    $batch.events.Add("$id · $message")
+                    Write-Host $message
+                } else {
+                    $batch.events.Add("$id · cuota verificada, se retoma el punto guardado.")
+                }
             } else {
                 $batch.events.Add("$id · $($quota.reason)")
                 Write-Host $quota.reason
@@ -160,7 +170,7 @@ function Wait-ForQuota($Step) {
             return
         }
         $haveWaited = $true
-        Wait-QuotaClock $when
+        $manualResume = Wait-QuotaClock $when
     }
 }
 
