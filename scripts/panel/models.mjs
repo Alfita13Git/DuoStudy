@@ -151,6 +151,10 @@ function buildExecutionPlan(preferences, catalog) {
   return { executable: catalog.executable, profiles, warning: catalog.error };
 }
 
+export async function resolveCodexExecutable(root) {
+  return (await readCatalog(root)).executable;
+}
+
 export function createModelCatalog(root) {
   let pending;
   let refreshAfter = 0;

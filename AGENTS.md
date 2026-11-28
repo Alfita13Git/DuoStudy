@@ -113,7 +113,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
 - Con «Autónomo: no», adoptar la recomendación reversible, marcarla «provisional» en `docs/decisions.md` y seguir.
 - Escalar al usuario las decisiones irreversibles o que afectan a varios módulos.
-- Cuota: reanudar con el reinicio ordinario. En modo autónomo, el ejecutor espera hasta seis veces en el mismo paso. Los restablecimientos manuales los hace el usuario.
+- La cuota restante se consulta en Codex. Con 5 h al 10 % o menos, espera hasta confirmar 100 % y más del 5 % semanal. Al 5 % semanal o menos termina el ciclo. Ante lectura incompleta, conserva el punto de control y consulta de nuevo antes de invocar IA. Los fallos de transporte mantienen su política de reintentos.
 - Al terminar una tanda: resumen de 10 líneas y máximo 3 preguntas con recomendación.
 - Registrar mis respuestas a decisiones, literales, en `docs/decisions.md`.
 - Mantener `context.md` con las secciones fijas y en 100 líneas como máximo; el histórico va a `docs/log/`.
@@ -123,7 +123,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Consulta [docs/tanda.md](docs/tanda.md) y la [operación de la tanda autónoma](docs/operacion-autonoma.md). Registra los cambios de configuración de la tanda en un commit local.
 - Con «Autónomo: sí», reporta las decisiones nuevas al ejecutor usando su propuesta estructurada. Solo el ejecutor escribe la cola y el registro. Los acuerdos reversibles pasan por tres lecturas nuevas con veto de riesgo.
 - Con «Aceptación UI: automática», incluye un guion por criterio según [frontend/e2e/README.md](frontend/e2e/README.md). El ejecutor prueba el candidato y guarda evidencia. Los criterios pendientes quedan en la bandeja.
-- En modo autónomo cierra solo tras dos revisiones independientes OK, con un ciclo de corrección si ambas detectan hallazgos. Registra la parada dura en la bandeja y espera confirmación humana explícita.
+- En modo autónomo cierra solo tras dos revisiones independientes OK, con un ciclo de corrección si ambas detectan hallazgos. Registra y conserva el módulo parado. Avanza solo por trabajos autorizados cuyas dependencias estén cerradas y cuyo árbol sea seguro.
 - Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
 - Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. Codex usa los perfiles por fase de la tanda. `auto` toma la recomendación del catálogo y `default` usa el esfuerzo predeterminado del modelo. `Modelo` y `Esfuerzo` se conservan como respaldo.
 - Con `Aceptación UI: manual`, la tanda pausa los cambios de `frontend/` tras la fase 2. Prueba en navegador los criterios que muestra el ejecutor y, si se cumplen, reanuda en fase 3 con `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx`. Con `delegada`, Codex comprueba esos criterios.
@@ -132,10 +132,10 @@ Los módulos posteriores y los commits requieren autorización expresa.
 
 ## Panel visual del roadmap
 
-- Para uso diario: `node scripts/panel/server.mjs` y abre la URL que imprime.
+- En Windows, abre `Abrir panel.cmd` en la raíz del proyecto. El panel conserva el proceso autónomo al cerrar el navegador.
 - Los ajustes del panel se guardan en un commit local de configuración. Aviso admite «sí» o «no». Chat de revisión permite ChatGPT o Claude.
 - En **Ajustes**, cada fase muestra el modelo y esfuerzo recomendados del catálogo de Codex. Los cambios aplican a partir del siguiente lanzamiento.
-- **Continuar tanda** retoma el punto guardado. **Progreso** y **Pendientes** se pueden consultar durante la ejecución. El panel registra las respuestas guardadas cuando el ejecutor libera el candado.
+- **Continuar** retoma el punto guardado. **Progreso** y **Pendientes** se pueden consultar durante la ejecución. El ejecutor registra las respuestas en el siguiente punto seguro y vuelve a planificar los módulos desbloqueados.
 - Parar solicita un punto de control seguro. La acción de revisión copia el prompt al portapapeles y abre el proveedor seleccionado.
 - La tanda regenera el panel tras cada fase y antes de salir.
 - Fuera de la tanda, al aceptar un módulo, ejecuta `node scripts/roadmap/build.mjs`.

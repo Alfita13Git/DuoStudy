@@ -32,6 +32,15 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 }
 
 #duostudy-actions h1 { font-size: clamp(1.8rem, 4vw, 2.85rem); }
+#duostudy-actions .local-heading { align-items: center; }
+#duostudy-actions .local-heading-actions,
+#duostudy-actions .local-quota-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 7px 12px;
+}
 #duostudy-actions h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); overflow-wrap: anywhere; }
 #duostudy-actions h3 { overflow-wrap: anywhere; }
 #duostudy-actions .local-mode { align-self: center; color: var(--muted); font-size: .88rem; font-weight: 800; }
@@ -96,6 +105,17 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 
 #duostudy-actions .local-execution { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: var(--local-space); align-items: start; }
 #duostudy-actions .local-execution-side { display: grid; gap: var(--local-space); }
+#duostudy-actions .local-quota-windows {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 12px;
+  margin-block: 11px 8px;
+}
+#duostudy-actions .local-quota-windows dt { color: var(--muted); font-size: .84rem; }
+#duostudy-actions .local-quota-windows dd { margin: 0; font-weight: 850; overflow-wrap: anywhere; }
+#duostudy-actions .local-quota-windows .local-note { font-weight: 650; }
+#duostudy-actions .local-quota > p + p { margin-top: 4px; }
+#duostudy-actions .local-quota-checkpoint { margin-top: 8px; }
 #duostudy-actions .local-summary { background: #f1f7ec; }
 #duostudy-actions .local-summary-value { color: var(--local-solid); font-weight: 850; }
 #duostudy-actions .local-summary-value strong { font-size: clamp(1.65rem, 4vw, 2.7rem); letter-spacing: -.045em; line-height: 1; }
@@ -196,6 +216,14 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 #duostudy-actions .local-item h3 { font-size: clamp(1.05rem, 2vw, 1.28rem); }
 #duostudy-actions .local-item strong { display: block; margin-bottom: 2px; }
 #duostudy-actions .local-suggestion { padding: 11px; background: var(--local-soft); border-radius: 8px; }
+#duostudy-actions .local-proposals {
+  display: grid;
+  gap: 8px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+#duostudy-actions .local-proposals li { display: grid; gap: 5px; }
 #duostudy-actions .local-empty { margin-top: 12px; color: var(--muted); }
 #duostudy-actions .local-criteria { color: var(--muted); font-size: .91rem; }
 #duostudy-actions .local-criteria ol { margin: 7px 0 0; padding-inline-start: 1.25em; }
@@ -212,6 +240,18 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
   gap: 10px 14px;
 }
 #duostudy-actions .local-settings-main, #duostudy-actions .local-models { margin-top: 14px; }
+#duostudy-actions dialog {
+  width: min(100% - 28px, 960px);
+  max-width: none;
+  max-height: min(88vh, 100% - 28px);
+  padding: clamp(14px, 3vw, 25px);
+  border: 1px solid var(--local-border);
+  border-radius: 15px;
+  color: var(--ink);
+  background: #f5f7f3;
+}
+#duostudy-actions dialog::backdrop { background: rgb(25 34 26 / 45%); }
+#duostudy-actions #local-settings-feedback { margin: 12px 0 0; }
 #duostudy-actions .local-model-grid { margin-top: 10px; }
 #duostudy-actions .local-model-card { display: grid; gap: 9px; align-content: start; }
 #duostudy-actions .local-model-card h4 { margin: 0; font-size: 1rem; }
@@ -275,7 +315,7 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 
 @media (max-width: 480px) {
   body:has(#duostudy-actions) .shell { width: calc(100% - 28px); }
-  #duostudy-actions .local-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2px; }
+  #duostudy-actions .local-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px; }
   #duostudy-actions .local-tabs button { min-height: 44px; font-size: .83rem; padding-inline: 2px; gap: 3px; }
   #duostudy-actions .local-count { padding-inline: 4px; }
   #duostudy-actions .local-execution-side, #duostudy-actions .local-settings-main, #duostudy-actions .local-settings-grid { grid-template-columns: 1fr; }
@@ -283,8 +323,4 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
   #duostudy-actions .local-status-actions .local-button { flex: 1 0 auto; }
   #duostudy-actions .local-module-list > li { gap: 4px 8px; }
   #duostudy-actions .local-module-list .badge { grid-column: 2; }
-}
-
-@media (max-width: 360px) {
-  #duostudy-actions .local-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

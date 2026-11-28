@@ -1,23 +1,23 @@
 import { execFileSync } from 'node:child_process';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { PanelError, atomicWrite, exactFields, readModules, readRuns, readSettings,
   readFlowDecisions, readPending, saveSettings } from './state.mjs';
 import { isReviewStop, prepareReview, reviewTargets, saveReview } from './review.mjs';
 import { createModelCatalog } from './models.mjs';
 import { createDecisionResponses, readInbox } from './inbox.mjs';
-import { executorLocked, jobFiles, jobState, startJob } from './jobs.mjs';
+import { executorLocked, jobFiles, jobState, readJobJson, startJob } from './jobs.mjs';
+import { createQuotaReader } from './quota.mjs';
+import { checkout, here, host, hostname, logDir, origin, port, root } from './runtime.mjs';
 
-const here = dirname(fileURLToPath(import.meta.url));
-const root = resolve(here, '../..');
 const getModelCatalog = createModelCatalog(root);
-const logDir = join(root, 'scripts/auto/logs');
-const port = 4317;
-const host = '127.0.0.1:' + port;
-const origin = 'http://' + host;
+const dynamicQuota = createQuotaReader(root);
+const legacyQuota = createQuotaReader(root, 'codex');
+const quotaWaiting = new Set(['espera_5h', 'cuota_no_verificable']);
+const authorizationFiles = ['docs/tanda.md', 'roadmap.md', 'docs/dependencias-tanda.json'];
+const recoveryAttempts = new Set();
 const token = randomBytes(32).toString('hex');
 const tokenBytes = Buffer.from(token);
 const maxBody = 128 * 1024;
@@ -114,14 +114,98 @@ function assertIdle() {
   if (batchActive()) throw new PanelError('Hay una tanda o una acción en curso.');
 }
 
+function readControl(file) {
+  try {
+    const data = readJobJson(join(logDir, file));
+    return data && typeof data === 'object' && !Array.isArray(data) ? data : null;
+  } catch (error) {
+    if (error instanceof SyntaxError || ['EBUSY', 'EACCES', 'EPERM'].includes(error.code)) return null;
+    throw error;
+  }
+}
+
+function authorizationDigest() {
+  return authorizationFiles.map(file => {
+    try {
+      return createHash('sha256').update(readFileSync(join(root, file))).digest('hex').toUpperCase();
+    } catch (error) {
+      if (error.code === 'ENOENT') return '-';
+      throw error;
+    }
+  }).join('-');
+}
+
+function recoverableQuota(saved) {
+  const resume = saved?.resume;
+  if (saved?.active !== true || !quotaWaiting.has(saved.status) || !resume ||
+      !Number.isInteger(resume.hastaFase) || resume.hastaFase < 1 || resume.hastaFase > 5 ||
+      typeof resume.resolverParada !== 'boolean' || typeof resume.continuarTanda !== 'boolean' ||
+      ![resume.modulo, resume.aceptar].every(id => id == null || id === '' || /^M\d{2}$/u.test(id))) return false;
+  return resume.configDigest === authorizationDigest();
+}
+
+function panelQuota(quota) {
+  const { status, active, fiveHour, weekly, reason, checkedAt, nextCheck, moduleId, phase } = quota;
+  const checkpoint = quota.checkpoint && {
+    nextStep: quota.checkpoint.nextStep, tests: quota.checkpoint.tests, review: quota.checkpoint.review,
+  };
+  return { status, active, fiveHour, weekly, reason, checkedAt, nextCheck, moduleId, phase, checkpoint };
+}
+
+async function quotaState(saved, running) {
+  if (running) return saved ? panelQuota(saved) :
+    { status: 'inactiva', reason: 'El ejecutor todavía no ha publicado una lectura.' };
+  const profilesInUse = /^\s*(?:Modelo|Esfuerzo) fase [1-5]\s*:/mu.test(
+    readFileSync(join(root, 'docs/tanda.md'), 'utf8'),
+  );
+  const observed = await (profilesInUse ? dynamicQuota : legacyQuota)();
+  const { fiveHour, weekly, checkedAt, verified } = observed;
+  const waitsForFull = (saved?.requireFull === true && fiveHour?.remaining < 100) || fiveHour?.remaining <= 10;
+  const status = weekly?.remaining != null && weekly.remaining <= 5 ? 'limite_semanal' :
+    !verified ? 'cuota_no_verificable' : waitsForFull ? 'espera_5h' : 'lista';
+  const reason = status === 'limite_semanal' ? 'Queda un 5 % semanal o menos.' :
+    status === 'espera_5h' ? 'La ventana de 5 h debe llegar al 100 % restante antes de continuar.' : observed.reason;
+  const interrupted = saved?.active === true && quotaWaiting.has(saved.status);
+  return panelQuota({
+    ...saved, status, active: false, fiveHour, weekly, checkedAt,
+    reason: interrupted ? [reason, 'La espera se interrumpió. Pulsa Continuar para comprobar el punto guardado.'].filter(Boolean).join(' ') : reason,
+    nextCheck: new Date(Date.parse(checkedAt) + (verified ? 30_000 : 10_000)).toISOString(),
+  });
+}
+
+function recoverSavedCycle() {
+  if (batchActive()) return;
+  const saved = readControl('cuota.json');
+  if (!recoverableQuota(saved)) return;
+  const attempt = JSON.stringify([saved.resume.cycleId ?? saved.resume.configDigest, saved.checkedAt ?? null]);
+  if (recoveryAttempts.has(attempt)) return;
+  recoveryAttempts.add(attempt);
+  startJob(root, logDir, ['-RecuperarCiclo'], saved.moduleId ?? null);
+  console.log('Recuperando el ciclo de cuota autorizado.');
+}
+
+function probeRecovery() {
+  try {
+    recoverSavedCycle();
+  } catch (error) {
+    console.error('No se pudo recuperar la espera de cuota. ' + error.message);
+  }
+}
+
 async function stateData() {
-  const modelCatalog = await getModelCatalog();
+  // Protected by the panel session token. Reopening the browser reconnects a
+  // previously authorized wait even when the HTTP process was still alive.
+  probeRecovery();
+  const locked = executorLocked(logDir);
+  const job = jobState(logDir, locked);
+  const [modelCatalog, quota] = await Promise.all([
+    getModelCatalog(), quotaState(readControl('cuota.json'), locked || job?.active),
+  ]);
   const modules = readModules(root);
   const settings = readSettings(root);
   const runs = readRuns(root, modules);
-  const locked = executorLocked(logDir);
   return {
-    settings, runs, locked, job: jobState(logDir, locked), modelCatalog,
+    settings, runs, locked, job, modelCatalog, quota, plan: readControl('plan-tanda.json'),
     ...readInbox(root, modules, runs, readPending(root), decisionResponses.snapshot()), flowDecisions: readFlowDecisions(root),
     reviews: reviewTargets(root, runs, settings),
   };
@@ -169,10 +253,10 @@ async function doAction(action, data) {
       }
       args.push('-HastaFase', String(data.hastaFase));
     }
-    const runs = readRuns(root, modules);
-    const limit = modules.findIndex(({ id }) => id === settings.limit);
-    const first = data.id || modules.slice(0, limit + 1).find(({ id }) => runs[id]?.estado !== 'hecho')?.id;
-    if (runs[first]?.parada_dura) throw new PanelError('Atiende la parada en «Pendientes» antes de continuar.');
+    if (!args.length) {
+      const saved = readControl('cuota.json');
+      if (recoverableQuota(saved)) return startJob(root, logDir, ['-RecuperarCiclo'], saved.moduleId ?? null);
+    }
     return startJob(root, logDir, args, data.id);
   }
   exactFields(data, action === 'fail' ? ['id', 'note'] : action === 'review-result' ? ['id', 'result'] : ['id']);
@@ -227,6 +311,9 @@ const server = createServer(async (request, response) => {
   const path = request.url;
   const action = path?.startsWith('/api/') ? path.slice(5) : '';
   try {
+    if (request.method === 'GET' && path === '/health') {
+      return send(response, 200, { application: 'DuoStudy', checkout });
+    }
     if (request.method === 'GET' && (path === '/' || path === '/roadmap.html' || path === '/docs/roadmap.html')) {
       return send(response, 200, path === '/' ? getHTML() : getRoadmapHTML(), 'text/html; charset=utf-8');
     }
@@ -253,7 +340,10 @@ server.on('error', (error) => {
   console.error('No se pudo abrir ' + origin + ': ' + error.message);
   process.exitCode = 1;
 });
-server.listen(port, '127.0.0.1', () => console.log('Panel local disponible en ' + origin));
+server.listen(port, hostname, () => {
+  console.log('Panel local disponible en ' + origin);
+  probeRecovery();
+});
 setInterval(() => {
   try {
     decisionResponses.apply();

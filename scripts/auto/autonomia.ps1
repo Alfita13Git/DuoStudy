@@ -1,9 +1,10 @@
 # Funciones de control del ejecutor. Usan el repo, los registros y el candado de tanda.ps1.
 
-function Stop-Auto($Code, $Reason, $Action) {
+function Stop-Auto($Code, $Reason, $Action, [string[]]$DecisionIds = @()) {
     $error = [InvalidOperationException]::new($Reason)
     $error.Data['StopCode'] = $Code
     $error.Data['StopAction'] = $Action
+    if ($DecisionIds.Count) { $error.Data['DecisionIds'] = $DecisionIds }
     throw $error
 }
 
@@ -86,7 +87,8 @@ function Get-ControlSnapshot([switch]$AllowScope) {
     Invoke-Git rev-parse --symbolic-full-name HEAD
     Invoke-Git rev-parse HEAD
     Invoke-Git for-each-ref '--format=%(refname) %(objectname)' refs
-    $files = @('docs/tanda.md', 'docs/pendientes.md', $journalPath, $reviewRelative) + $decisionFiles
+    $files = @('docs/tanda.md', 'docs/dependencias-tanda.json', 'docs/pendientes.md', $journalPath, $reviewRelative,
+        $managedPath, $quotaPath, $planPath) + $decisionFiles + @($managedRuns.Keys)
     if (!$AllowScope) { $files += "scripts/auto/logs/$id-alcance.txt" }
     $files += @(Get-ChildItem -LiteralPath (Join-Path $repo 'docs/informes') -Filter 'tanda-*.md' -File -ErrorAction SilentlyContinue |
         ForEach-Object FullName)
@@ -97,8 +99,9 @@ function Get-ControlSnapshot([switch]$AllowScope) {
 
 function Assert-AutoContext {
     Assert-PanelRunning
-    if ((Get-Content -Raw -LiteralPath 'docs/tanda.md') -cne $tanda) { throw 'La autorización de tanda cambió durante la ejecución.' }
+    Assert-PlanAuthorization
     Assert-Resume
+    Invoke-DecisionBoundary
     Assert-Decisions
 }
 
@@ -117,7 +120,7 @@ function Invoke-WithAutoRetry($Key, [scriptblock]$Operation) {
     }
     while ($true) {
         if ($journal.retry) {
-            Wait-AutoRetry ([DateTimeOffset]::Parse($journal.retry.hasta))
+            Wait-AutoRetry ([DateTimeOffset]$journal.retry.hasta)
             Assert-AutoContext
         }
         try {
@@ -147,6 +150,12 @@ function Invoke-WithAutoRetry($Key, [scriptblock]$Operation) {
 }
 
 function Invoke-AutoReadOnly($Prompt, $SchemaName, $Key) {
+    $cache = Get-QuotaReadCachePath $Key $Prompt $SchemaName
+    if ($cache -and (Test-Path -LiteralPath $cache -PathType Leaf)) {
+        return ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($cache)) -AsHashtable
+    }
+    Wait-ForQuota $Key
+    $cache = Get-QuotaReadCachePath $Key $Prompt $SchemaName
     Assert-PanelRunning
     $folder = Join-Path ([IO.Path]::GetTempPath()) ('DuoStudy-lectura-' + [guid]::NewGuid())
     [void][IO.Directory]::CreateDirectory($folder)
@@ -172,6 +181,7 @@ function Invoke-AutoReadOnly($Prompt, $SchemaName, $Key) {
     } catch {
         Stop-Auto 'formato' "Respuesta estructurada inválida de $Key." "Revisa la sesión en $trace y confirma la resolución."
     }
+    if ($cache) { Write-Text $cache $raw }
     Remove-Item -LiteralPath $output, $trace
     [IO.Directory]::Delete($folder)
     return $parsed
@@ -259,12 +269,13 @@ function Resolve-ProposedDecision($Proposal) {
                 $choice.Id, $choice.Question, $choice.Recommendation, ($choice.Modules -join ', '), 'pendiente'
             )
         }
+        Save-TandaDecisionOptions $Proposal $choice
         $decisionTrace = Join-Path $logs "$($choice.Id)-analisis.md"
         Write-Text $decisionTrace ("# $($choice.Id) · $($choice.Status)$nl$nl$($choice.Question)$nl$nl$($choice.Reasons)$nl")
         $batch.evidence.Add("scripts/auto/logs/$($choice.Id)-analisis.md")
         Save-Run 'en curso' 'Decisión registrada para resolución humana.' -Remember
         $judgment = if ($choice.Status -eq 'irreversible') { 'Requiere una decisión humana' } else { 'Los análisis discrepan o plantean una objeción de riesgo' }
-        Stop-Auto $choice.Status "Decisión bloqueante $($choice.Id). $judgment. $($choice.Question)" ($choice.Action + " Consulta scripts/auto/logs/$($choice.Id)-analisis.md.")
+        Stop-Auto $choice.Status "Decisión bloqueante $($choice.Id). $judgment. $($choice.Question)" ($choice.Action + " Consulta scripts/auto/logs/$($choice.Id)-analisis.md.") @($choice.Id)
     }
     $reason = "$($choice.Question) — $($choice.Recommendation). $($choice.Reasons)"
     Add-MarkdownRow 'docs/decisions.md' '| ID | Decisión (texto literal) | Estado | Fecha | Módulo | Fuente |' @(

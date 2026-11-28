@@ -12,27 +12,46 @@ El simulacro describe el recorrido y deja la comprobación de integridad al arra
 
 ## Panel local
 
-**Ejecución** muestra el módulo actual, sus fases y lo que queda dentro del límite de la tanda. **Continuar tanda** usa el punto de control guardado. La acción principal sigue visible al cambiar a **Progreso** o a **Pendientes**, y puedes consultar ambas pestañas mientras la tanda avanza. **Progreso** enlaza al roadmap completo.
+Abre [Abrir panel.cmd](../Abrir%20panel.cmd) desde la carpeta de DuoStudy. El lanzador abre el panel en el navegador predeterminado y reutiliza el servidor de este checkout si ya está activo. Cerrar la pestaña deja la tanda en marcha. Vuelve a abrir el panel para ver su estado.
 
-**Pendientes** reúne los bloqueos y las decisiones que requieren respuesta. Las fichas de módulo explican qué se entrega y qué criterios deben comprobarse. Cuando la cola contiene una propuesta, puedes aceptar su sugerencia o escribir una respuesta propia. Si hay una ejecución activa, el panel guarda la respuesta localmente y la registra al quedar libre el ejecutor. Las referencias históricas abiertas se pueden consultar en la misma pestaña.
+- **Ejecución** muestra el módulo actual, las fases y la cuota de Codex. Usa **Continuar** para lanzar el trabajo elegible dentro del límite y **Parar** para solicitar un punto seguro.
+- **Progreso** muestra los módulos cerrados, los que quedan y los prerrequisitos pendientes. Enlaza al roadmap completo.
+- **Pendientes** explica qué entrega cada módulo, qué revisar y qué falta para proseguir. Una decisión puede mostrar hasta tres opciones con sus motivos. Puedes elegir una o escribir tu respuesta. El panel la guarda en los datos locales de DuoStudy, fuera del árbol de trabajo. El ejecutor la registra en el siguiente punto seguro. Las referencias históricas abiertas se pueden consultar en la misma pestaña.
 
-**Ajustes** muestra el modelo y esfuerzo recomendados por fase según el catálogo de Codex. Con `Modelo fase N: auto` y `Esfuerzo fase N: auto` se aplica la recomendación vigente al iniciar la tanda. Si el catálogo no responde, los campos base `Modelo` y `Esfuerzo` permiten conservar el respaldo configurado. Los cambios de configuración entran en vigor en el siguiente lanzamiento.
+**Ajustes** abre una ventana con el modelo y el esfuerzo recomendados para cada fase según el catálogo de Codex. Los valores `Modelo fase N: auto` y `Esfuerzo fase N: auto` usan la recomendación vigente al lanzar. Si el catálogo no responde, se conservan los valores base configurados. Los cambios de ajustes se aplican desde el siguiente lanzamiento.
+
+## Cuota de Codex
+
+Los porcentajes indican cuota restante de la cuenta utilizada por la CLI. Con un 10 % o menos en la ventana de cinco horas, la tanda guarda el punto de control y espera hasta verificar que vuelve al 100 %. Si la cuota no se puede verificar, conserva el punto y consulta periódicamente antes de continuar. Con un 5 % o menos de cuota semanal, termina el ciclo automático. Tras recuperar cuota semanal, pulsa **Continuar**.
+
+Los fallos transitorios de transporte siguen teniendo reintentos con esperas de 15, 30, 45, 60, 90 y 120 minutos. Los fallos de cuenta, modelo o sandbox se revisan con el mensaje y el registro de la fase.
+
+## Dependencias y trabajo guardado
+
+`docs/dependencias-tanda.json` declara las excepciones al orden conservador del roadmap. Si una entrada no figura en ese archivo, se requieren los módulos anteriores. M09 y M10 requieren M08. M10 puede seguir si una parada de M09 se puede aislar con seguridad. Los módulos que dependen del que quedó pendiente siguen esperando.
+
+Para aislar una pausa se coteja el punto de control y se guardan solo los archivos de alcance verificado del módulo. El registro de ejecución queda visible en el panel. Al retomar, el ejecutor comprueba la rama, el historial y las rutas guardadas antes de restaurar. Los cambios ajenos, el índice preparado, un candidato en HEAD pendiente de revisión o las rutas solapadas pueden impedir que continúe la ejecución común. El panel muestra la causa y el trabajo guardado se conserva.
 
 ## Paradas y resolución
 
-- **Cuota o transporte.** El ejecutor conserva el mismo paso, con esperas de 15, 30, 45, 60, 90 y 120 minutos. Antes de continuar comprueba la autorización, la cola y el árbol. El cierre por agotamiento requiere confirmación. Corrige los fallos de modelo, cuenta o sandbox en los ajustes o en el entorno indicado.
 - **Decisiones.** La cola conserva una pregunta compartida con todos los módulos afectados. El panel registra la respuesta humana y las decisiones `provisional (auto)` se muestran con sus razones y fecha. Si hay desacuerdo de clasificación, veto de riesgo o falta de mayoría, revisa la pregunta y las opciones antes de responder.
 - **Navegador.** El informe indica qué criterio queda por revisar y guarda los que pasaron en `docs/evidence/Mxx/`. Usa **Aceptar y continuar** o `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx -ContinuarTanda` después de verificar los pendientes del diff indicado.
 - **Revisión.** El commit de fase 3 es candidato. El cierre y su etiqueta autónoma requieren dos OK o una resolución humana explícita. Para resolver una discrepancia o hallazgos persistentes, selecciona `Autónomo: no` y `Revisor: manual`, prepara el paquete del rango, corrige manualmente si corresponde y entrega el dictamen. Tras cerrar la resolución puedes volver a activar el modo.
 - **Git y pruebas.** Retén el trabajo encontrado. Revisa `git status`, la ficha y el checkpoint. Un hook o estado fuera de alcance pide que el operador resuelva la causa. Con pruebas fallidas, corrige dentro del alcance y consulta las trazas de ambos intentos.
 
-Una parada dura termina con código 2. **Pendientes** muestra el motivo registrado en `docs/pendientes.md` y lo que se necesita para proseguir. El panel pide confirmar que la causa está resuelta antes de reanudar. En terminal, usa `pwsh -File scripts/auto/tanda.ps1 -Modulo Mxx -ResolverParada -ContinuarTanda`.
+Una parada dura que impide seguir con la tanda termina con código 2. **Pendientes** muestra el motivo registrado en `docs/pendientes.md` y lo que se necesita para proseguir. El panel pide confirmar que la causa está resuelta antes de reanudar. En terminal, usa `pwsh -File scripts/auto/tanda.ps1 -Modulo Mxx -ResolverParada -ContinuarTanda`.
 
 Cada lanzamiento efectivo añade un bloque a `docs/informes/tanda-AAAA-MM-DD.md`. El panel muestra el resultado final con **Aviso: sí**. Bandeja, informes de tanda y trazas son registros locales generados. Las fichas, el registro de decisiones, las revisiones y las evidencias de módulo forman parte de los commits del flujo.
 
 Los dictámenes automáticos pueden compartir puntos ciegos por usar el mismo modelo. Los escenarios de navegador comprueban efectos declarados en Chromium y pueden omitir casos nuevos. Git y los registros de control comprueban cambios observables en el repositorio. Los procesos de escritura dependen además del sandbox local.
 
-## Verificación en copia temporal
+## Verificación
+
+La [interfaz oficial de Codex App Server](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt) devolvió ambas ventanas con la instalación y la cuenta del ejecutor. Esta consulta se hizo sin generar una sesión de trabajo.
+
+`pwsh -NoProfile -File scripts/auto/tests/pruebas-cuota.ps1` verifica las transiciones de cuota. En copias temporales se comprobó además la recuperación de una espera con cambios parciales, la reanudación entre dos revisiones sin repetir la primera y la aplicación de una respuesta enviada desde el panel mientras un módulo independiente estaba en curso. El módulo que esperaba la decisión se restauró y cerró después. Dos aperturas del lanzador reutilizaron el mismo servidor.
+
+### Pruebas del flujo anterior
 
 - Se completaron dos módulos sintéticos con dos OK por módulo, repositorio limpio y etiquetas sobre los candidatos revisados. Las simulaciones aislaron las respuestas de Codex y el reloj.
 - Se comprobó recuperación de cuota y agotamiento tras seis esperas, cuota con una propuesta irreversible ya escrita, decisión irreversible, mayoría y desacuerdo de votos, discrepancia de revisores, hallazgos persistentes, pruebas que fallan dos veces y un hook bloqueante. Las paradas evitaron el avance y el reinicio ordinario.

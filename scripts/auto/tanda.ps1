@@ -6,6 +6,7 @@ param(
     [switch]$Simulacro,
     [switch]$ResolverParada,
     [switch]$ContinuarTanda,
+    [switch]$RecuperarCiclo,
     [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar,
     [ValidatePattern('^M[0-9]{2}$')][string]$Fallo
 )
@@ -13,7 +14,13 @@ param(
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '../..')).Path
+$controlRoot = $repo
 $logs = Join-Path $PSScriptRoot 'logs'
+$quotaPath = Join-Path $logs 'cuota.json'
+$planPath = Join-Path $logs 'plan-tanda.json'
+$managedPath = Join-Path $logs 'tanda-runs-aparcados.json'
+$quota = @{}
+$managedRuns = @{}
 $nl = [Environment]::NewLine
 $utf8 = [Text.UTF8Encoding]::new($false)
 $uiWaitReason = 'pendiente de aceptación en navegador'
@@ -36,6 +43,9 @@ $batch = @{
 }
 . (Join-Path $PSScriptRoot 'autonomia.ps1')
 . (Join-Path $PSScriptRoot 'autonomia-criterios.ps1')
+. (Join-Path $PSScriptRoot 'plan-tanda.ps1')
+. (Join-Path $PSScriptRoot 'seleccion-tanda.ps1')
+. (Join-Path $PSScriptRoot 'cuota-tanda.ps1')
 $claudeArgs = @('-p', '--permission-mode', 'plan', '--tools', '', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}',
     '--setting-sources', '', '--no-session-persistence', '--no-chrome')
 
@@ -73,7 +83,8 @@ function Invoke-Git {
 function Get-Changed {
     $status = (Invoke-Git status --porcelain=v1 --untracked-files=all --no-renames -z) -join $nl
     foreach ($line in $status.Split([char]0, [StringSplitOptions]::RemoveEmptyEntries)) {
-        [pscustomobject]@{ Status = $line.Substring(0, 2); Path = $line.Substring(3) }
+        $entry = [pscustomobject]@{ Status = $line.Substring(0, 2); Path = $line.Substring(3) }
+        if (!(Test-ManagedChange $entry)) { $entry }
     }
 }
 
@@ -173,25 +184,9 @@ function Assert-Scope([string[]]$Allowed, [switch]$AllowRun) {
 }
 
 function Assert-Decisions {
-    $blocks = foreach ($line in Get-Content -LiteralPath 'docs/cola-decisiones.md') {
-        if ($line -notmatch '^\s*\|.*\|\s*$') { continue }
-        $fields = $line.Trim().Trim('|') -split '(?<!\\)\|'
-        if ($fields.Count -ne 5) { throw "Fila inválida en docs/cola-decisiones.md: $line" }
-        if ($fields[4].Trim() -ne 'pendiente') { continue }
-        foreach ($target in ($fields[3] -split ',')) {
-            $target = $target.Trim()
-            if ($target -eq 'todos' -or $target -eq $id -or
-                ($target -match '^(M\d{2})\s*[-–—]\s*(M\d{2})$' -and $id -ge $Matches[1] -and $id -le $Matches[2])) {
-                $fields[0].Trim()
-                break
-            }
-            if ($target -notmatch '^M\d{2}(?:\s*[-–—]\s*M\d{2})?$') {
-                throw "Campo Bloquea inválido en la decisión $($fields[0].Trim())."
-            }
-        }
-    }
-    if ($blocks) {
-        Stop-Auto 'decision_pendiente' "Decisión bloqueante: $($blocks -join ', ')." 'Responde en la cola de decisiones o en el panel y confirma la resolución.'
+    $blocks = @(Get-PendingDecisionIds $id (Read-TandaDecisions))
+    if ($blocks.Count) {
+        Stop-Auto 'decision_pendiente' "Decisión bloqueante: $($blocks -join ', ')." 'Responde en Pendientes para devolver el módulo a la cola.' $blocks
     }
 }
 
@@ -231,7 +226,8 @@ function Assert-Resume {
             if (!($paths | Where-Object { $_ -notin $control })) { continue }
             $subject = Invoke-Git show -s '--format=%s' $commit
             if ($beforePreparation -and $subject -cmatch '^Docs: ' -and !($paths | Where-Object {
-                $_ -cnotin ($control + @('AGENTS.md', '.gitignore', 'docs/analisis-autonomia.md', 'docs/decisiones-flujo.md', 'docs/operacion-autonoma.md')) -and
+                $_ -cnotin ($control + @('AGENTS.md', '.gitignore', 'Abrir panel.cmd', 'docs/dependencias-tanda.json',
+                    'docs/analisis-autonomia.md', 'docs/decisiones-flujo.md', 'docs/operacion-autonoma.md')) -and
                 $_ -cnotmatch '^(?:scripts/(?:auto|panel|roadmap)/|frontend/e2e/|docs/fases/fase[1-5]\.md$)'
             })) { continue }
             if (!$manualFix -or $subject -cnotmatch ('^' + $id + ': ') -or
@@ -339,7 +335,7 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '',
     $instruction = @(
         'El ejecutor es el único escritor de la cola y de docs/decisions.md. Lee los acuerdos existentes.'
         "Si surge una decisión sin resolver, detén el trabajo antes de aplicarla y escribe una sola propuesta JSON en $proposalFile."
-        'Campos: id (D-M99-abc), pregunta, categoria, modulos y opciones (al menos dos objetos con id y texto; primero la recomendación).'
+        'Campos: id (D-M99-abc), pregunta, categoria, modulos y opciones (de una a tres alternativas útiles, al menos dos si es reversible). Cada opción lleva id, texto y razon breve. La recomendación va primero.'
         'Categorías: reversible, modelo-de-datos, exportacion, borrado, seguridad, coste, transversal, irreversible.'
         'modulos es una lista de IDs Mxx, tramos Mxx–Myy o todos. Señala categorías reservadas aunque el cambio parezca pequeño.'
         'Si se registra una decisión provisional, la siguiente sesión retomará esta misma fase desde el registro.'
@@ -366,6 +362,7 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '',
 }
 
 function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
+    Wait-ForQuota "Codex fase $Phase$Suffix"
     Assert-PanelRunning
     $name = "$id-f$Phase$Suffix"
     $outputFile = Join-Path $logs "$name.md"
@@ -631,6 +628,7 @@ function Invoke-Review([switch]$Again) {
             $body = [IO.File]::ReadAllText($manualResult).Trim()
         }
         'claude' {
+            Wait-ForQuota 'Revisión de Claude'
             if (!(Get-Command claude -CommandType Application -ErrorAction SilentlyContinue)) { throw 'Claude no está instalado.' }
             $trace = Join-Path $logs "$id-f4$suffix.log"
             $inputs = @(
@@ -720,6 +718,9 @@ function Invoke-Module {
     }
 
     try {
+        if ($resolveForModule -and $run.decision_ids -and !(Test-DecisionResolution $id $run (Read-TandaDecisions))) {
+            $resolveForModule = $false
+        }
         if ($run.parada_dura -and !$resolveForModule -and !($acceptForModule -and $run.parada_dura -eq 'aceptacion_humana') -and !$Fallo) {
             $batch.result = 'parada dura'
             $batch.message = $run.motivo
@@ -729,6 +730,7 @@ function Invoke-Module {
             return
         }
         if ($hasCheckpoint) {
+            Restore-TandaModule @(Get-OtherManagedRunPaths)
             Assert-Resume
         } else {
             Assert-Scope $decisionFiles
@@ -743,6 +745,7 @@ function Invoke-Module {
             Register-UIFailure
             return
         }
+        Invoke-DecisionBoundary
         Assert-Decisions
         if ($resolveForModule -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
             ($autonomous -or $reviewer -ne 'manual' -or !(Test-PanelReviewChange))) {
@@ -758,6 +761,7 @@ function Invoke-Module {
             if ($run.parada_dura -ne 'cuota_agotada') { $journal.proposal = $null }
             $run.parada_dura = $null
             $run.pendiente_id = $null
+            $run.decision_ids = $null
             $journal.retry = $null
             $run.reintento = $null
             Save-Run 'pendiente' 'Resolución confirmada por el operador.' -Remember
@@ -792,7 +796,8 @@ function Invoke-Module {
         }
         for ($phase = [int]$run.fase; $phase -le $HastaFase; $phase++) {
             Assert-PanelRunning
-            if ((Get-Content -Raw -LiteralPath 'docs/tanda.md') -cne $tanda) { throw 'La autorización de tanda cambió durante la ejecución.' }
+            Assert-PlanAuthorization
+            Invoke-DecisionBoundary
             Assert-Decisions
             Save-Run 'en curso' "Fase $phase en curso." -Remember
             Write-Host "$id — fase $phase"
@@ -1000,17 +1005,25 @@ function Invoke-Module {
         }
     } catch {
         $reason = $_.Exception.Message
+        if ($_.Exception.Data['QuotaWeekly']) {
+            Save-Run 'pendiente' $reason
+            throw
+        }
+        if ($_.Exception.Data['StopCode'] -eq 'configuracion_global') { throw }
         if ($_.Exception -is [OperationCanceledException]) {
             $batch.result = 'pausa solicitada'
             $batch.message = $reason
             Save-Run 'parado' $reason
-        } elseif (!$run.parada_dura) {
+        } elseif (!$run.parada_dura -or ($resolveForModule -and $_.Exception.Data['StopCode'] -and
+            $_.Exception.Data['StopCode'] -cne $run.parada_dura)) {
+            if ($run.pendiente_id) { Complete-Pending $run.pendiente_id }
             $code = $_.Exception.Data['StopCode']
             $action = $_.Exception.Data['StopAction']
             if (!$code) {
                 $code = 'ejecucion'
                 $action = 'Resuelve la causa indicada. Comprueba git status y las trazas antes de confirmar la resolución.'
             }
+            $run.decision_ids = @($_.Exception.Data['DecisionIds'] | Where-Object { $_ })
             Register-HardStop $code $reason $action
             $batch.exitCode = 2
         } else {
@@ -1037,6 +1050,27 @@ try {
         }
     }
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
+    $configDigest = Get-PlanAuthorizationDigest
+    if ($RecuperarCiclo) {
+        if ($Simulacro -or $Modulo -or $Aceptar -or $ResolverParada -or $ContinuarTanda -or $Fallo) {
+            throw 'La recuperación usa la autorización registrada del ciclo anterior.'
+        }
+        $previous = Read-QuotaState
+        if (!$previous.active -or $previous.status -notin @('espera_5h', 'cuota_no_verificable') -or !$previous.resume) {
+            $batch.result = 'pausa solicitada'
+            $batch.message = 'No hay una espera de cuota que se pueda recuperar.'
+            return
+        }
+        $quota = $previous
+        if ($previous.resume.configDigest -cne $configDigest) {
+            Stop-Auto 'configuracion' 'La autorización de tanda cambió durante la espera.' 'Comprueba los ajustes antes de pulsar Continuar.'
+        }
+        if ($previous.resume.modulo) { $Modulo = $previous.resume.modulo }
+        if ($previous.resume.aceptar) { $Aceptar = $previous.resume.aceptar }
+        $HastaFase = [int]$previous.resume.hastaFase
+        $ResolverParada = [bool]$previous.resume.resolverParada
+        $ContinuarTanda = [bool]$previous.resume.continuarTanda
+    }
     $fields = @{}
     $known = @('Autónomo', 'Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
     foreach ($number in (1..5)) { $known += @("Modelo fase $number", "Esfuerzo fase $number") }
@@ -1108,7 +1142,10 @@ try {
     })
     if ($limit -notin $roadmap) { throw "$limit no aparece en roadmap.md." }
     $modules = @($roadmap | Select-Object -First (1 + [array]::IndexOf($roadmap, $limit)))
-    if (($modules | Sort-Object -Unique).Count -ne $modules.Count) { throw 'Hay módulos duplicados en el tramo autorizado del roadmap.' }
+    if (($roadmap | Sort-Object -Unique).Count -ne $roadmap.Count) { throw 'Hay módulos duplicados en el roadmap.' }
+    $authorized = @($modules)
+    $dependencies = Read-TandaDependencies $roadmap
+    if (!$Simulacro) { $managedRuns = Read-ManagedRuns }
     if ($Fallo) {
         $Fallo = $Fallo.ToUpperInvariant()
         if ($Aceptar -or ($Modulo -and $Modulo -ne $Fallo)) { throw '«-Fallo» debe indicar por sí solo el módulo de la tanda.' }
@@ -1134,36 +1171,76 @@ try {
     if ($Modulo) {
         $Modulo = $Modulo.ToUpperInvariant()
         if ($Modulo -notin $modules) { throw "$Modulo queda fuera de la tanda autorizada por docs/tanda.md." }
-        if (!$Simulacro) {
-            foreach ($beforeId in $modules) {
-                if ($beforeId -eq $Modulo) { break }
-                $beforeRunPath = "docs/runs/$beforeId.json"
-                if ((Test-Path -LiteralPath $beforeRunPath) -and
-                    (Get-Content -Raw -LiteralPath $beforeRunPath | ConvertFrom-Json -AsHashtable).parada_dura) {
-                    Stop-Auto 'parada_previa' "$beforeId tiene una parada dura anterior a $Modulo." "Resuelve $beforeId desde la bandeja antes de continuar."
-                }
-            }
-        }
-        $modules = if ($ContinuarTanda) {
-            @($modules | Select-Object -Skip ([array]::IndexOf($modules, $Modulo)))
-        } else { @($Modulo) }
+        if (!$ContinuarTanda) { $modules = @($Modulo) }
     }
 
+    $savedQuota = if (!$Simulacro) { Read-QuotaState }
+    if (!$Simulacro -and !$Fallo) {
+        $cycleId = if (($RecuperarCiclo -or $savedQuota.status -eq 'limite_semanal') -and
+            $savedQuota.resume.configDigest -ceq $configDigest -and $savedQuota.resume.cycleId -cmatch '^[a-f0-9]{12}$') {
+            $savedQuota.resume.cycleId
+        } else { $batch.id }
+        Initialize-QuotaCycle @{
+            modulo = $Modulo; aceptar = $Aceptar; hastaFase = $HastaFase; configDigest = $configDigest; cycleId = $cycleId
+            resolverParada = [bool]$ResolverParada; continuarTanda = [bool]$ContinuarTanda
+        }
+    }
     $description = if ($autonomous) { 'dos revisiones Codex' } else { "revisión $reviewer" }
     Write-Host "Tanda hasta $limit · $description"
-    foreach ($id in $modules) {
-        $acceptForModule = $Aceptar -and $id -eq $Modulo
-        $resolveForModule = $ResolverParada -and $id -eq $Modulo
+    $visitedModules = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+    $operatorUsed = $false
+    $priority = if ($Modulo -and $ContinuarTanda) { $Modulo } elseif ($savedQuota.moduleId -cin $modules -and
+        !$managedRuns["docs/runs/$($savedQuota.moduleId).json"]) { $savedQuota.moduleId }
+    $selection = if ($priority) { @($priority) + @($modules | Where-Object { $_ -cne $priority }) } else { @($modules) }
+    while ($true) {
         Assert-PanelRunning
+        $run = $null
+        $id = $null
+        $runRelative = ''
+        if (!$Simulacro) { Invoke-DecisionBoundary }
+        $runs = Read-TandaRuns $authorized
+        $decisions = Read-TandaDecisions
+        foreach ($candidate in $selection) {
+            if ($visitedModules.Contains($candidate)) { continue }
+            $entry = $runs[$candidate]
+            $explicit = !$operatorUsed -and $candidate -eq $Modulo -and ($Aceptar -or $ResolverParada -or $Fallo)
+            if ($entry.estado -eq 'hecho' -and !(Test-Path -LiteralPath (Join-Path $logs "$candidate-estado.json"))) { continue }
+            if ($entry.estado -eq 'hecho' -and !@(Get-Changed | Where-Object Path -eq "docs/runs/$candidate.json").Count) { continue }
+            if (@(Get-TandaBlockingDependencies $candidate $dependencies $runs).Count) { continue }
+            $autoResolved = Test-DecisionResolution $candidate $entry $decisions
+            if (!$explicit -and (($entry.parada_dura -and !$autoResolved) -or
+                @(Get-PendingDecisionIds $candidate $decisions).Count)) {
+                # Los bloqueos ya registrados solo se omiten si el árbol que dejaron está aislado.
+                if ($entry.parada_dura -and !$managedRuns["docs/runs/$candidate.json"] -and !$Simulacro) {
+                    $id = $candidate
+                    break
+                }
+                continue
+            }
+            $id = $candidate
+            break
+        }
+        if (!$id) {
+            $unfinished = @($modules | Where-Object { $runs[$_].estado -ne 'hecho' })
+            if ($unfinished.Count -and !$Simulacro) {
+                $batch.result = 'pendientes'
+                $batch.exitCode = 0
+                $batch.message = 'Quedan módulos pendientes de una decisión o de un prerrequisito. Consulta Pendientes.'
+            }
+            break
+        }
+        $run = $runs[$id]
+        $acceptForModule = !$operatorUsed -and $Aceptar -and $id -eq $Modulo
+        $resolveForModule = (!$operatorUsed -and $ResolverParada -and $id -eq $Modulo) -or (Test-DecisionResolution $id $run $decisions)
+        if ($id -eq $Modulo) { $operatorUsed = $true }
+        if (!$Simulacro) { Write-TandaPlan $id }
         $ficha = "docs/modules/$id.md"
         $runRelative = "docs/runs/$id.json"
         $runPath = Join-Path $repo $runRelative
         $reviewRelative = "docs/reviews/$id.md"
         $journalPath = Join-Path $logs "$id-estado.json"
-        $run = if (Test-Path -LiteralPath $runPath) {
-            Get-Content -Raw -LiteralPath $runPath | ConvertFrom-Json -AsHashtable
-        } else {
-            [ordered]@{ fase = 1; estado = 'pendiente'; motivo = ''; commit = $null; pruebas = 'sin ejecutar'
+        if (!$run) {
+            $run = [ordered]@{ fase = 1; estado = 'pendiente'; motivo = ''; commit = $null; pruebas = 'sin ejecutar'
                 revision = 'no aplica'; revision_forzada = $false; actualizado = $null }
         }
         $uiCheckpoint = if (($acceptForModule -or $run.fase -in @(3, 5)) -and (Test-Path -LiteralPath $journalPath)) {
@@ -1179,10 +1256,9 @@ try {
             Write-Host "$id — se anotaría el fallo de navegador y se mantendría la pausa."
             break
         }
-        if ($run.estado -eq 'hecho') {
-            $pendingClosure = !$Simulacro -and (Test-Path -LiteralPath $journalPath) -and
-                (Get-Changed | Where-Object Path -eq $runRelative)
-            if (!$pendingClosure) { Write-Host "$id — hecho, se omite."; continue }
+        if ($run.estado -eq 'hecho' -and $Simulacro) {
+            [void]$visitedModules.Add($id)
+            continue
         }
         if ([int]$run.fase -gt $HastaFase) {
             $batch.result = 'pausa solicitada'
@@ -1219,17 +1295,42 @@ try {
                 }
                 Update-Roadmap "$id fase $phase"
             }
+            [void]$visitedModules.Add($id)
             continue
         }
         $initial = [int]$run.fase
         Invoke-Module
         $batch.modules.Add("$id · fase $initial → $($run.fase) · $($run.estado) · pruebas $($run.pruebas) · revisión $($run.revision) · $($run.motivo)")
-        if ($run.estado -ne 'hecho') { break }
+        if ($Fallo -or $batch.result -eq 'pausa solicitada') { break }
+        if ($run.estado -eq 'hecho') {
+            Forget-ManagedRun
+            [void]$visitedModules.Add($id)
+            continue
+        }
+        if (!$run.parada_dura -or $run.parada_dura -eq 'cuota_agotada') { break }
+        $parked = Suspend-TandaModule @(Get-OtherManagedRunPaths)
+        if (!$parked.Safe) {
+            $batch.result = 'parada dura'
+            $batch.exitCode = 2
+            $batch.message = "$id · $($parked.Reason)"
+            Write-Host $batch.message
+            break
+        }
+        Remember-ManagedRun
+        $batch.events.Add("$id · punto de control aislado. Se busca trabajo independiente.")
+        $batch.result = 'completada'
+        $batch.message = ''
+        $batch.exitCode = 0
     }
 } catch {
     $roadmapStopReason = $_.Exception.Message
     $batch.message = $roadmapStopReason
-    if ($_.Exception -is [OperationCanceledException]) {
+    if ($_.Exception.Data['QuotaWeekly']) {
+        $batch.result = 'limite_semanal'
+        $batch.exitCode = 0
+        if ($id -and $run) { $batch.modules.Add("$id · fase $($run.fase) · $($run.pruebas) · $($run.revision) · punto guardado.") }
+        Write-Host $roadmapStopReason
+    } elseif ($_.Exception -is [OperationCanceledException]) {
         $batch.result = 'pausa solicitada'
         Write-Host $roadmapStopReason
     } else {
@@ -1245,7 +1346,14 @@ try {
 } finally {
     try {
         Update-Roadmap 'salida de la tanda' $roadmapStopReason $roadmapStopModule
-        if ($lock) { $report = Write-BatchReport }
+        if ($lock) {
+            if ($quota.active) {
+                $quota.active = $false
+                Write-QuotaState
+            }
+            if ($dependencies -and $authorized) { Write-TandaPlan }
+            $report = Write-BatchReport
+        }
     } catch {
         $batch.exitCode = 2
         $batch.result = 'parada dura'

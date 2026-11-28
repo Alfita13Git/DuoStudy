@@ -1,14 +1,17 @@
 <section id="duostudy-actions" aria-label="Panel de tanda" hidden>
   <div class="local-heading">
     <h1>Panel de tanda</h1>
-    <span id="local-mode" class="local-mode"></span>
+    <div class="local-heading-actions">
+      <span id="local-mode" class="local-mode"></span>
+      <button type="button" id="local-settings-open" class="local-button" aria-haspopup="dialog"
+        aria-controls="local-ajustes">Ajustes</button>
+    </div>
   </div>
 
   <nav class="local-tabs" role="tablist" aria-label="Panel de DuoStudy">
     <button type="button" id="local-tab-ejecucion" role="tab" aria-controls="local-ejecucion" aria-selected="true">Ejecución</button>
     <button type="button" id="local-tab-progreso" role="tab" aria-controls="local-progreso" aria-selected="false" tabindex="-1">Progreso</button>
     <button type="button" id="local-tab-pendientes" role="tab" aria-controls="local-pendientes" aria-selected="false" tabindex="-1">Pendientes<span id="local-count" class="local-count" hidden></span></button>
-    <button type="button" id="local-tab-ajustes" role="tab" aria-controls="local-ajustes" aria-selected="false" tabindex="-1">Ajustes</button>
   </nav>
 
   <div class="local-status">
@@ -17,7 +20,7 @@
       <p id="local-next">Leyendo la tanda…</p>
     </div>
     <div class="local-status-actions">
-      <button type="button" id="local-start" class="local-button local-primary" disabled>Continuar tanda</button>
+      <button type="button" id="local-start" class="local-button local-primary" disabled>Continuar</button>
       <button type="button" id="local-stop" class="local-button" hidden>Parar</button>
     </div>
   </div>
@@ -42,6 +45,25 @@
       </section>
 
       <aside class="local-execution-side">
+        <section class="card local-quota" aria-labelledby="local-quota-title">
+          <div class="local-quota-heading">
+            <h3 id="local-quota-title">Cuota de Codex</h3>
+            <span id="local-quota-status" class="badge badge--pending">Sin comprobar</span>
+          </div>
+          <dl class="local-quota-windows">
+            <div><dt>Ventana de 5 h</dt><dd id="local-quota-five-hour">Sin datos</dd><dd id="local-quota-five-reset" class="local-note" hidden></dd></div>
+            <div><dt>Ventana semanal</dt><dd id="local-quota-weekly">Sin datos</dd><dd id="local-quota-weekly-reset" class="local-note" hidden></dd></div>
+          </dl>
+          <p id="local-quota-reason" class="local-note" hidden></p>
+          <p id="local-quota-checked" class="local-note" hidden></p>
+          <p id="local-quota-next" class="local-note" hidden></p>
+          <details id="local-quota-checkpoint" class="local-criteria local-quota-checkpoint" hidden>
+            <summary>Punto de control</summary>
+            <p id="local-quota-step" hidden></p>
+            <p id="local-quota-tests" hidden></p>
+            <p id="local-quota-review" hidden></p>
+          </details>
+        </section>
         <section class="card local-summary" aria-labelledby="local-summary-title">
           <p id="local-summary-title" class="local-label">Progreso de la tanda</p>
           <div class="local-summary-value"><strong id="local-batch-value">—</strong> <span id="local-batch-total"></span></div>
@@ -98,10 +120,12 @@
     </details>
   </section>
 
-  <section id="local-ajustes" role="tabpanel" aria-labelledby="local-tab-ajustes" tabindex="0" hidden>
+  <dialog id="local-ajustes" aria-labelledby="local-settings-heading">
     <div class="local-panel-heading">
-      <div><h2>Ajustes de tanda</h2><p class="local-note">Los cambios se aplican a partir del siguiente lanzamiento.</p></div>
+      <div><h2 id="local-settings-heading">Ajustes de tanda</h2><p class="local-note">Los cambios se aplican a partir del siguiente lanzamiento.</p></div>
+      <button type="button" id="local-settings-close" class="local-button">Cerrar ajustes</button>
     </div>
+    <p id="local-settings-feedback" role="status" class="local-feedback" hidden></p>
     <form id="local-settings" class="local-form">
       <section class="card local-settings-main" aria-label="Ajustes generales">
         <label class="local-field">Último módulo autorizado<select name="limit" required></select></label>
@@ -137,5 +161,5 @@
         <p id="local-settings-note" class="local-note">Los ajustes se guardan en un commit local.</p>
       </div>
     </form>
-  </section>
+  </dialog>
 </section>

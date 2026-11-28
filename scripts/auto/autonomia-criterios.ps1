@@ -42,13 +42,16 @@ function Resolve-AutoDecision($Proposal) {
     }
     if (!$applies) { throw "La propuesta $proposalId debe incluir el módulo $id." }
 
-    if ($Proposal.opciones -isnot [System.Collections.IList] -or $Proposal.opciones.Count -lt 2 -or
-        $Proposal.opciones.Count -gt 10) {
-        throw "La propuesta $proposalId debe tener de dos a diez opciones."
+    if ($Proposal.opciones -isnot [System.Collections.IList] -or $Proposal.opciones.Count -lt 1 -or
+        $Proposal.opciones.Count -gt 10 -or ($Proposal.categoria -ceq 'reversible' -and $Proposal.opciones.Count -lt 2)) {
+        throw "La propuesta $proposalId requiere opciones concretas, al menos dos si es reversible."
     }
     $options = [ordered]@{}
     foreach ($option in $Proposal.opciones) {
-        Assert-AutoShape $option @('id', 'texto') 'opción'
+        $fields = @('id', 'texto')
+        if ($option -is [System.Collections.IDictionary] -and $option.Contains('razon')) { $fields += 'razon' }
+        Assert-AutoShape $option $fields 'opción'
+        if ($fields -contains 'razon') { Assert-AutoString $option.razon 'razón de opción' 500 }
         if ($option.id -isnot [string] -or $option.id -cnotmatch '^[A-Za-z][A-Za-z0-9._-]{0,63}$' -or
             $options.Contains($option.id)) {
             throw "Identificador de opción inválido o repetido para $proposalId."

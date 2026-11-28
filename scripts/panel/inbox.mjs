@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
-import { closeSync, mkdirSync, openSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { readModuleRows, tableRows } from '../roadmap/data.mjs';
 import { atomicWrite, exactFields, PanelError, readDecisions, resolveDecision } from './state.mjs';
 
@@ -30,8 +31,24 @@ function section(text, name) {
   return text.slice(start.index + start[0].length, end?.index).trim();
 }
 
+function parkedFiche(root, id) {
+  if (!/^M\d{2}$/u.test(id)) return null;
+  const logs = join(root, 'scripts', 'auto', 'logs');
+  const text = optionalText(join(logs, id + '-estacionado.json'));
+  let shelf;
+  try { shelf = JSON.parse(text ?? 'null'); } catch { return null; }
+  if (!shelf || shelf.module !== id || shelf.estado !== 'estacionado' ||
+      !new RegExp('^estacionado-' + id + '-[a-f0-9]{32}$', 'u').test(shelf.backup ?? '') ||
+      !Array.isArray(shelf.files)) return null;
+  const file = shelf.files.find(item => item?.path === 'docs/modules/' + id + '.md');
+  if (!file || !/^[a-f0-9]{32}\.bin$/u.test(file.raw ?? '') || !/^[a-f0-9]{64}$/iu.test(file.hash ?? '')) return null;
+  const snapshot = optionalText(join(logs, shelf.backup, file.raw));
+  return snapshot !== null && createHash('sha256').update(snapshot).digest('hex') === file.hash.toLowerCase()
+    ? snapshot : null;
+}
+
 function moduleDetails(root, id, criterion) {
-  const fiche = optionalText(join(root, 'docs', 'modules', id + '.md'));
+  const fiche = parkedFiche(root, id) ?? optionalText(join(root, 'docs', 'modules', id + '.md'));
   const summary = plain(section(fiche, /^(?:resultado|alcance)\b/iu).split(/\r?\n\s*\r?\n/u, 1)[0]);
   const criteria = section(fiche, /^(?:criterios|comprobaciones previstas)\b/iu);
   const items = criteria.split(/\r?\n/u).reduce((list, line) => {
@@ -43,6 +60,29 @@ function moduleDetails(root, id, criterion) {
   return { criterion, overview: summary || criterion || '', criteria: items };
 }
 
+function moduleDependencies(root, modules, runs) {
+  const raw = optionalText(join(root, 'docs', 'dependencias-tanda.json'));
+  const overrides = JSON.parse(raw ?? '{}');
+  if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides)) {
+    throw new PanelError('Dependencias de tanda inválidas.');
+  }
+  const map = new Map();
+  const previous = [];
+  for (const { id } of modules) {
+    const dependencies = Object.hasOwn(overrides, id) ? overrides[id] : [...previous];
+    if (!Array.isArray(dependencies) || new Set(dependencies).size !== dependencies.length ||
+        dependencies.some(dependency => !map.has(dependency))) {
+      throw new PanelError('Dependencias inválidas de ' + id + '.');
+    }
+    const all = new Set(dependencies.flatMap(dependency => [dependency, ...map.get(dependency).all]));
+    const blockedBy = previous.filter(dependency => all.has(dependency) && runs[dependency]?.estado !== 'hecho');
+    map.set(id, { dependencies, blockedBy, all });
+    previous.push(id);
+  }
+  if (Object.keys(overrides).some(id => !map.has(id))) throw new PanelError('Hay dependencias para un módulo que no aparece en el roadmap.');
+  return map;
+}
+
 function affectedModules(scope, modules) {
   if (/\btodos\b/iu.test(scope)) return modules.map(({ id }) => id);
   const targets = [...scope.matchAll(/\b(M\d{2})(?:\s*[-–—]\s*(M\d{2}))?\b/gu)];
@@ -50,8 +90,44 @@ function affectedModules(scope, modules) {
     .map(({ id }) => id);
 }
 
-function decisionVersion({ id, question, recommendation, blocks }) {
-  return createHash('sha256').update(JSON.stringify([id, question, recommendation, blocks])).digest('hex');
+const decisionId = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/u;
+const responseFile = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.json$/u;
+
+function decisionText(value) {
+  return typeof value === 'string' ? value.replaceAll('<', '&lt;').replaceAll('>', '&gt;').trim() : '';
+}
+
+function decisionOptions(root, entry) {
+  const fallback = { choices: [], rationale: null };
+  if (!decisionId.test(entry.id)) return fallback;
+  const raw = optionalText(join(root, 'scripts', 'auto', 'logs', 'opciones-decision', entry.id + '.json'));
+  let detail;
+  try { detail = JSON.parse(raw ?? 'null'); } catch { return fallback; }
+  if (!detail || detail.id !== entry.id || decisionText(detail.question) !== entry.question ||
+      decisionText(detail.recommendation) !== entry.recommendation || detail.blocks !== entry.blocks ||
+      !Array.isArray(detail.choices)) return fallback;
+  const ids = new Set();
+  const choices = detail.choices.slice(0, 3).filter(option => {
+    if (!option || !decisionId.test(option.id ?? '') || ids.has(option.id) ||
+        typeof option.text !== 'string' || !option.text.trim() || option.text.length > 2000) return false;
+    ids.add(option.id);
+    return true;
+  }).map(({ id, text, reason }) => ({
+    id, text, reason: typeof reason === 'string' ? reason : null,
+    recommended: decisionText(text) === entry.recommendation,
+  }));
+  return { choices, rationale: typeof detail.rationale === 'string' ? detail.rationale : null };
+}
+
+function decisionVersion({ id, question, recommendation, blocks, choices = [] }) {
+  const parts = [id, question, recommendation, blocks];
+  if (choices.length) parts.push(choices);
+  return createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+}
+
+function enrichDecision(root, entry) {
+  const detail = { ...entry, ...decisionOptions(root, entry) };
+  return { ...detail, version: decisionVersion(detail) };
 }
 
 function readReferences(root, modules, decisions) {
@@ -87,10 +163,14 @@ function legacyAction(reason) {
 export function readInbox(root, modules, runs, rawPending, responses) {
   const roadmap = readModuleRows(optionalText(join(root, 'roadmap.md')) ?? '');
   const criteria = new Map(roadmap.map(({ id, criterion }) => [id, criterion]));
-  const enriched = modules.map(module => ({ ...module, ...moduleDetails(root, module.id, criteria.get(module.id) ?? null) }));
+  const graph = moduleDependencies(root, modules, runs);
+  const enriched = modules.map(module => {
+    const { dependencies, blockedBy } = graph.get(module.id);
+    return { ...module, ...moduleDetails(root, module.id, criteria.get(module.id) ?? null), dependencies, blockedBy };
+  });
   const byId = new Map(enriched.map(module => [module.id, module]));
   const decisions = readDecisions(root).map(entry => ({
-    ...entry, affected: affectedModules(entry.blocks, enriched), version: decisionVersion(entry),
+    ...enrichDecision(root, entry), affected: affectedModules(entry.blocks, enriched),
   })).map(entry => ({ ...entry, ...responses.status(entry) }));
   const pending = [...rawPending];
   for (const [id, run] of Object.entries(runs)) {
@@ -116,17 +196,58 @@ export function readInbox(root, modules, runs, rawPending, responses) {
 }
 
 export function createDecisionResponses(root, logDir, batchActive) {
-  const path = join(logDir, 'panel-respuestas.json');
+  // Workspace-write can edit the repository. Keep the operator's submissions outside it.
+  const stateHome = process.platform === 'win32' ? process.env.LOCALAPPDATA : process.env.XDG_STATE_HOME;
+  const base = stateHome && isAbsolute(stateHome) ? stateHome : join(homedir(), '.local', 'state');
+  const canonical = realpathSync.native(root);
+  const key = createHash('sha256').update(process.platform === 'win32' ? canonical.toLowerCase() : canonical).digest('hex');
+  const directory = join(base, 'DuoStudy', 'respuestas-panel', key);
   const failures = new Map();
-  const load = () => JSON.parse(optionalText(path) ?? '[]');
-  const write = (entries) => atomicWrite(path, JSON.stringify(entries, null, 2) + '\n');
+
+  function load() {
+    let files;
+    try {
+      files = readdirSync(directory).filter(file => responseFile.test(file));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      return [];
+    }
+    const current = files.flatMap(file => {
+      const path = join(directory, file);
+      const raw = optionalText(path);
+      return raw ? [{ ...JSON.parse(raw), path }] : [];
+    });
+    return current.sort((left, right) => right.created - left.created || right.path.localeCompare(left.path));
+  }
+
+  function drain() {
+    const applied = [];
+    const errors = [];
+    for (const response of load()) {
+      if (!response || typeof response.id !== 'string') continue;
+      const rows = readDecisions(root).filter(({ id }) => id === response.id);
+      let consumed = rows.length === 1 && rows[0].state === 'resuelta';
+      if (!consumed && rows.length === 1 && rows[0].state === 'pendiente' &&
+          enrichDecision(root, rows[0]).version === response.version) {
+        try {
+          resolveDecision(root, { id: response.id, choice: 'respuesta', answer: response.answer });
+          consumed = true;
+          applied.push(response.id);
+        } catch (error) {
+          failures.set(response.id, error.message);
+          errors.push({ id: response.id, message: error.message });
+        }
+      }
+      if (!consumed) continue;
+      failures.delete(response.id);
+      renameSync(response.path, response.path.replace(/\.json$/u, '.aplicada.json'));
+    }
+    return { applied, errors };
+  }
 
   function apply() {
-    if (batchActive()) return;
-    const queued = load();
-    if (!queued.length) return;
-
-    // Windows rejects PowerShell's exclusive open while this file handle is held.
+    if (batchActive() || !load().length) return;
+    // Windows rechaza la apertura exclusiva del ejecutor mientras el panel conserva este descriptor.
     let lock;
     try {
       lock = openSync(join(logDir, 'tanda.lock'), 'a');
@@ -135,68 +256,55 @@ export function createDecisionResponses(root, logDir, batchActive) {
       throw error;
     }
     try {
-      const entries = [];
-      for (const response of queued) {
-        const rows = readDecisions(root).filter(({ id }) => id === response.id);
-        if (rows.length === 1 && rows[0].state === 'resuelta') {
-          failures.delete(response.id);
-          continue;
-        }
-        const decision = rows.length === 1 ? rows[0] : null;
-        if (decision?.state === 'pendiente' && decisionVersion(decision) === response.version) {
-          try {
-            resolveDecision(root, { id: response.id, choice: 'respuesta', answer: response.answer });
-            failures.delete(response.id);
-            continue;
-          } catch (error) {
-            failures.set(response.id, error.message);
-          }
-        }
-        entries.push(response);
-      }
-      if (entries.length !== queued.length) write(entries);
+      return drain();
     } finally {
       closeSync(lock);
     }
   }
 
   function submit(body) {
-    exactFields(body, ['id', 'choice'], ['answer', 'version']);
+    exactFields(body, ['id', 'choice'], ['answer', 'version', 'option']);
     const rows = readDecisions(root).filter(({ id, state }) => id === body.id && state === 'pendiente');
     if (rows.length !== 1) throw new PanelError('La decisión no está pendiente o su identificador es ambiguo.');
-    const decision = rows[0];
-    const version = decisionVersion(decision);
+    const decision = enrichDecision(root, rows[0]);
+    const { version } = decision;
     if (body.version !== undefined && body.version !== version) {
       throw new PanelError('La petición cambió desde que se abrió. Revisa su pregunta y sugerencia actual.');
     }
-    if (!['recomendacion', 'respuesta'].includes(body.choice)) throw new PanelError('Elige una respuesta válida.');
-    const answer = body.choice === 'recomendacion' ? decision.recommendation : body.answer;
-    if (typeof answer !== 'string' || !answer.trim() || answer.length > 2000 || answer.includes('\0')) {
-      throw new PanelError('Introduce una respuesta de entre 1 y 2000 caracteres.');
+    if (!['recomendacion', 'propuesta', 'respuesta'].includes(body.choice)) throw new PanelError('Elige una respuesta válida.');
+    const option = body.choice === 'propuesta' ? decision.choices.find(candidate => candidate.id === body.option) : null;
+    const answer = body.choice === 'recomendacion' ? decision.recommendation : option?.text ?? body.answer;
+    if ((body.choice === 'propuesta' && !option) || typeof answer !== 'string' ||
+        !answer.trim() || answer.length > 2000 || answer.includes('\0')) {
+      throw new PanelError('Selecciona una propuesta vigente o introduce una respuesta de entre 1 y 2000 caracteres.');
     }
-
-    mkdirSync(logDir, { recursive: true });
-    failures.delete(body.id);
-    write([...load().filter(({ id }) => id !== body.id), { id: body.id, version, answer }]);
+    const saved = load().find(item => item.id === body.id && item.version === version);
+    if (saved && saved.answer !== answer) throw new PanelError('Ya hay una respuesta guardada para el siguiente punto seguro.');
+    if (!saved) {
+      mkdirSync(directory, { recursive: true });
+      failures.delete(body.id);
+      const response = { id: body.id, version, answer, created: Date.now() };
+      atomicWrite(join(directory, randomUUID() + '.json'), JSON.stringify(response, null, 2) + '\n');
+    }
     apply();
     if (failures.has(body.id)) throw new PanelError('La respuesta quedó guardada para aplicar. ' + failures.get(body.id));
-    return load().some(({ id }) => id === body.id)
-      ? 'Respuesta guardada. Se registrará cuando la tanda se detenga o finalice.'
+    return readDecisions(root).some(({ id, state }) => id === body.id && state === 'pendiente')
+      ? 'Respuesta guardada. Se registrará en el siguiente punto seguro de la tanda.'
       : 'Respuesta registrada y decisión marcada como resuelta.';
   }
 
   function snapshot() {
-    const queued = new Map(load().map(entry => [entry.id, entry]));
+    const queued = load();
     return {
       status(entry) {
-        const response = queued.get(entry.id);
-        if (entry.state !== 'pendiente' || !response) return { responseStatus: null };
-        if (response.version !== entry.version) return { responseStatus: 'conflict' };
+        const candidates = queued.filter(({ id }) => id === entry.id);
+        if (entry.state !== 'pendiente' || !candidates.length) return { responseStatus: null };
+        if (!candidates.some(({ version }) => version === entry.version)) return { responseStatus: 'conflict' };
         const responseError = failures.get(entry.id);
         return responseError ? { responseStatus: 'error', responseError } : { responseStatus: 'queued' };
       },
     };
   }
 
-  return { apply, submit, snapshot };
+  return { apply, atCheckpoint: drain, submit, snapshot };
 }

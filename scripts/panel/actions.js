@@ -10,6 +10,7 @@
   const get = name => root.querySelector('#local-' + name);
   const tabs = [...root.querySelectorAll('[role=tab]')];
   const settingsForm = get('settings');
+  const settingsDialog = get('ajustes');
   const phases = ['Preparar', 'Implementar', 'Aceptar', 'Revisar', 'Cerrar'];
   const reviewStops = new Set(['revision_desacuerdo', 'hallazgos_persistentes']);
   const effortLabels = {
@@ -24,7 +25,6 @@
   let readId = 0;
   let settingsEdited = false;
   let lastFinishedJob;
-  let primaryAction;
 
   function node(tag, className, value) {
     const element = document.createElement(tag);
@@ -65,6 +65,10 @@
     selectTab(get('tab-pendientes'), true);
   }
 
+  function openSettings() {
+    if (!settingsDialog.open) settingsDialog.showModal();
+  }
+
   for (const tab of tabs) {
     tab.addEventListener('click', () => selectTab(tab));
     tab.addEventListener('keydown', event => {
@@ -78,8 +82,10 @@
   }
 
   function feedback(message, error = false) {
-    showText('feedback', message);
-    get('feedback').classList.toggle('local-error', error);
+    const name = settingsDialog.open ? 'settings-feedback' : 'feedback';
+    showText(name, message);
+    get(name).classList.toggle('local-error', error);
+    return get(name);
   }
 
   async function request(path, payload) {
@@ -120,8 +126,7 @@
       feedback(result.message || 'Cambios guardados.');
       await refresh();
     } catch (error) {
-      feedback(error.message, true);
-      get('feedback').scrollIntoView({ block: 'nearest' });
+      feedback(error.message, true).scrollIntoView({ block: 'nearest' });
       await refresh();
     } finally {
       busy = false;
@@ -147,7 +152,28 @@
   }
 
   function isRunning() {
-    return Boolean(state?.job?.active || state?.locked);
+    return Boolean(state?.job?.active || state?.locked || autoWaiting());
+  }
+
+  function autoWaiting() {
+    const quota = state?.quota;
+    return quota?.active && ['espera_5h', 'cuota_no_verificable'].includes(quota.status);
+  }
+
+  function scheduleFor(id) {
+    return state.plan?.modules?.[id];
+  }
+
+  function currentModule(batch) {
+    const incomplete = batch.filter(({ id }) => state.runs[id]?.estado !== 'hecho');
+    if (isRunning()) {
+      const active = state.plan?.activeModule || state.quota?.moduleId;
+      const module = incomplete.find(({ id }) => id === active) ||
+        incomplete.find(({ id }) => state.runs[id]?.estado === 'en curso');
+      if (module) return module;
+    }
+    return incomplete.find(({ id }) => scheduleFor(id)?.status === 'disponible' && !blockedModule(id)) ||
+      incomplete.find(({ id }) => !blockedModule(id)) || incomplete[0];
   }
 
   function badge(text, kind) {
@@ -182,17 +208,24 @@
   function renderExecution(batch, done, module) {
     const run = state.runs[module?.id];
     const job = state.job;
+    const scheduled = scheduleFor(module?.id);
+    const quota = state.quota;
     const waiting = isRunning() ? run?.reintento : null;
+    const quotaWaiting = autoWaiting();
     const blockers = state.pending.filter(entry => entry.module === module?.id);
     const stopped = run?.estado === 'parado' && !isRunning() && blockers.length > 0;
     const decisionBlocked = Boolean(module && hasBlockingDecision(module.id));
-    const needsAttention = stopped || Boolean(run?.parada_dura) || decisionBlocked;
+    const dependencyBlocked = scheduled?.status === 'espera_dependencias' || Boolean(module?.blockedBy?.length);
+    const needsAttention = stopped || Boolean(run?.parada_dura) || decisionBlocked || dependencyBlocked;
     const phase = run?.fase || 1;
     const label = module ? module.id + ' · ' + phaseName(phase) : 'Hasta ' + state.settings.limit;
-    primaryAction = needsAttention ? openInbox : () => act('start', {});
     setText(get('mode'), state.settings.autonomous === 'sí' ? 'Modo autónomo' : 'Modo manual');
 
-    if (waiting) {
+    if (quotaWaiting) {
+      setPill(quota.status === 'espera_5h' ? 'Esperando cuota' : 'Cuota sin verificar', 'paused');
+      const nextRead = dateTime(quota.nextCheck);
+      setText(get('next'), label + (nextRead ? ' · Próxima lectura ' + nextRead : ''));
+    } else if (waiting) {
       setPill('En espera', 'paused');
       const time = new Date(waiting.hasta);
       const clock = Number.isFinite(time.getTime()) ? ' a las ' + time.toLocaleTimeString('es-ES', {
@@ -203,7 +236,7 @@
       setPill(job?.stopping ? 'Deteniendo' : 'En ejecución', 'active');
       setText(get('next'), module ? label + ' · ' + module.title : 'Comprobando el estado de la tanda');
     } else if (needsAttention) {
-      setPill(decisionBlocked ? 'Decisión pendiente' : 'Detenida', 'paused');
+      setPill(dependencyBlocked ? 'Espera dependencias' : decisionBlocked ? 'Decisión pendiente' : 'Detenida', 'paused');
       setText(get('next'), label + ' · Requiere tu intervención');
     } else if (!module) {
       setPill('Completada', 'done');
@@ -216,15 +249,14 @@
       setText(get('next'), label + ' · Hasta ' + state.settings.limit);
     }
 
-    setText(get('start'), isRunning() ? 'Tanda en ejecución' :
-      primaryAction === openInbox ? 'Ver pendiente' : 'Continuar tanda');
+    setText(get('start'), isRunning() ? 'Tanda en curso' : 'Continuar');
     setText(get('current-label'), module ? 'Módulo actual' : 'Estado de la tanda');
     setText(get('current-title'), module?.title || 'Tanda completada');
     showText('current-id', module?.id);
     showText('current-context', summary(module));
     get('current-note').hidden = !needsAttention || isRunning();
     setText(get('current-reason'), stopped ? run.motivo || blockers[0]?.reason :
-      decisionBlocked ? 'Hay una decisión pendiente que afecta a este módulo.' : run?.motivo);
+      scheduled?.reason || (decisionBlocked ? 'Hay una decisión pendiente que afecta a este módulo.' : run?.motivo));
     replaceRows('phases', module ? phases.map((title, index) => {
       const step = index + 1;
       if (step < phase) return { phase: step, title, label: 'Completada', kind: 'done' };
@@ -237,24 +269,84 @@
 
     setText(get('batch-value'), String(done));
     setText(get('batch-total'), 'de ' + batch.length + ' cerrados');
-    setText(get('batch-note'), 'Límite autorizado · ' + state.settings.limit);
+    const held = batch.filter(({ id }) => blockedModule(id)).length;
+    setText(get('batch-note'), 'Límite autorizado · ' + state.settings.limit +
+      (held ? ' · ' + held + (held === 1 ? ' módulo bloqueado' : ' módulos bloqueados') : ''));
     setMeter('batch-meter', batch.length, done);
-    const next = module && batch.slice(batch.indexOf(module) + 1).find(entry => state.runs[entry.id]?.estado !== 'hecho');
+    const next = module && batch.find(({ id }) => id !== module.id && state.runs[id]?.estado !== 'hecho' && !blockedModule(id));
     get('next-module').hidden = !next;
     setText(get('next-module-title'), next ? next.id + ' · ' + next.title : '');
     setText(get('next-module-context'), summary(next));
   }
 
-  function moduleRow({ module, run, current, authorized }) {
+  function blockedModule(id) {
+    if (state.runs[id]?.estado === 'hecho') return false;
+    return ['espera_dependencias', 'requiere_atencion'].includes(scheduleFor(id)?.status) ||
+      Boolean(findModule(id)?.blockedBy?.length) ||
+      Boolean(state.runs[id]?.parada_dura) || hasBlockingDecision(id);
+  }
+
+  const dateFormatter = new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+  });
+  const percentFormatter = new Intl.NumberFormat('es-ES', { style: 'percent', maximumFractionDigits: 1 });
+
+  function dateTime(value) {
+    const time = value && new Date(value);
+    return time && Number.isFinite(time.getTime()) ? dateFormatter.format(time) : '';
+  }
+
+  function renderQuota() {
+    const quota = state.quota || {};
+    const [label, kind] = {
+      lista: ['Verificada', 'done'],
+      espera_5h: [quota.active ? 'En espera' : 'Cuota de 5 h baja', 'paused'],
+      limite_semanal: ['Límite semanal', 'paused'],
+      cuota_no_verificable: ['Sin verificar', 'paused'],
+      inactiva: ['Sin comprobar', 'pending'],
+    }[quota.status] || ['Sin comprobar', 'pending'];
+    const status = get('quota-status');
+    status.className = 'badge badge--' + kind;
+    setText(status, label);
+    for (const [data, window, reset] of [
+      [quota.fiveHour, 'quota-five-hour', 'quota-five-reset'],
+      [quota.weekly, 'quota-weekly', 'quota-weekly-reset'],
+    ]) {
+      const remaining = data?.remaining;
+      setText(get(window), Number.isFinite(remaining)
+        ? percentFormatter.format(remaining / 100) + ' disponible'
+        : 'Sin datos');
+      const renewal = dateTime(data?.resetsAt);
+      showText(reset, renewal && 'Se renueva el ' + renewal);
+    }
+    const nextCheck = dateTime(quota.nextCheck);
+    const checked = dateTime(quota.checkedAt);
+    showText('quota-reason', quota.reason);
+    showText('quota-checked', checked && 'Última lectura · ' + checked);
+    showText('quota-next', nextCheck && 'Próxima lectura · ' + nextCheck);
+    const { nextStep, tests, review } = quota.checkpoint || {};
+    get('quota-checkpoint').hidden = !(nextStep || tests || review);
+    showText('quota-step', nextStep && 'Siguiente paso · ' + nextStep);
+    showText('quota-tests', tests && 'Pruebas · ' + tests);
+    showText('quota-review', review && 'Revisión · ' + review);
+  }
+
+  function moduleRow({ module, run, current, authorized, scheduled, blocked }) {
     const row = node('li', current ? 'local-module-current' : '');
     const info = node('div');
     info.append(node('strong', '', module.title));
     const text = module.criterion || module.overview;
     if (text) info.append(node('p', 'local-note', text));
+    if (scheduled?.reason) info.append(node('p', 'local-note', scheduled.reason));
+    const dependencies = scheduled?.blockedBy?.length ? scheduled.blockedBy : module.blockedBy;
+    if (authorized && run?.estado !== 'hecho' && dependencies?.length) {
+      info.append(node('p', 'local-note', 'Bloqueado por ' + dependencies.join(', ')));
+    }
     const detail = run?.estado !== 'hecho' && authorized && run?.fase ? ' · ' + phaseName(run.fase) : '';
     const [label, kind] = run?.estado === 'hecho' ? ['Cerrado', 'done'] :
       !authorized ? ['Sin autorizar', 'na'] :
-      run?.estado === 'parado' ? ['Detenido', 'paused'] :
+      scheduled?.status === 'espera_dependencias' || module.blockedBy?.length ? ['Espera dependencias', 'paused'] :
+      blocked || run?.estado === 'parado' ? ['Detenido', 'paused'] :
       run?.estado === 'en curso' ? ['En curso', 'active'] : ['Por hacer', 'pending'];
     row.append(node('span', 'local-module-tag', module.id), info, badge(label + detail, kind));
     return row;
@@ -263,11 +355,14 @@
   function renderProgress(batch, done, current) {
     const remainder = state.modules.slice(batch.length);
     const totalDone = state.modules.filter(({ id }) => state.runs[id]?.estado === 'hecho').length;
+    const held = batch.filter(({ id }) => blockedModule(id)).length;
     setText(get('progress-count'), done + ' de ' + batch.length + ' cerrados en esta tanda · ' +
-      totalDone + ' de ' + state.modules.length + ' en el roadmap');
+      totalDone + ' de ' + state.modules.length + ' en el roadmap' +
+      (held ? ' · ' + held + (held === 1 ? ' bloqueado' : ' bloqueados') : ''));
     setMeter('progress-meter', batch.length, done);
     replaceRows('module-list', batch.map(module => ({
       module, run: state.runs[module.id], current: module === current, authorized: true,
+      scheduled: scheduleFor(module.id), blocked: blockedModule(module.id),
     })), moduleRow);
     get('backlog').hidden = !remainder.length;
     setText(get('backlog-heading'), 'Fuera de esta tanda · ' + remainder.length + ' módulos');
@@ -341,10 +436,14 @@
     const module = entry.affected?.length === 1 ? findModule(entry.affected[0]) : null;
     if (summary(module)) card.append(node('p', 'local-note', summary(module)));
     if (module?.criteria?.length) card.append(criteriaList(module.criteria));
-    if (entry.recommendation) card.append(textGroup('Sugerencia de IA', entry.recommendation, 'local-suggestion'));
+    const choices = entry.choices?.slice(0, 3) ?? [];
+    if (entry.rationale) card.append(textGroup('Motivo del desacuerdo', entry.rationale, 'local-note'));
+    if (!choices.length && entry.recommendation) {
+      card.append(textGroup('Sugerencia de IA', entry.recommendation, 'local-suggestion'));
+    }
     if (entry.responseStatus === 'queued') {
       card.append(badge('Respuesta guardada', 'done'),
-        node('p', 'local-note', 'Se registrará en la cola cuando el ejecutor libere el punto de control.'));
+        node('p', 'local-note', 'Se aplicará en el próximo punto de control seguro.'));
       return card;
     }
     if (entry.responseStatus === 'conflict' || entry.responseStatus === 'error') {
@@ -352,7 +451,20 @@
         'La decisión cambió después de guardar tu respuesta. Revisa esta versión antes de responder.'));
     }
     const data = { id: entry.id, version: entry.version };
-    if (entry.recommendation) {
+    if (choices.length) {
+      const list = node('ol', 'local-proposals');
+      for (const [index, offer] of choices.entries()) {
+        const option = node('li', 'local-suggestion');
+        option.append(node('strong', '', offer.text));
+        if (offer.reason) option.append(node('p', 'local-note', offer.reason));
+        const label = 'Elegir propuesta ' + (index + 1);
+        option.append(actionButton(offer.recommended ? label + ' · recomendada' : label,
+          () => act('decision', { ...data, choice: 'propuesta', option: offer.id }),
+          offer.recommended ? 'local-primary' : '', 'decision'));
+        list.append(option);
+      }
+      card.append(list);
+    } else if (entry.recommendation) {
       const accept = actionButton('Aceptar sugerencia', () => act('decision', { ...data, choice: 'recomendacion' }),
         'local-primary', 'decision');
       card.append(accept);
@@ -370,7 +482,7 @@
       const note = node('p', 'local-note', 'Activa la revisión manual en Ajustes para preparar el rango que hay que revisar.');
       const settings = node('button', 'local-text-button', 'Abrir ajustes de revisión');
       settings.type = 'button';
-      settings.addEventListener('click', () => selectTab(get('tab-ajustes'), true));
+      settings.addEventListener('click', openSettings);
       card.append(note, settings);
       return;
     }
@@ -436,14 +548,16 @@
     const pending = state.pending;
     const operational = pending.filter(entry => !(entry.actionKind === 'decision' && decisions.some(decision =>
       decision.affected?.includes(entry.module))));
-    const count = decisions.length + operational.length;
+    const queued = decisions.filter(entry => entry.responseStatus === 'queued').length;
+    const count = decisions.length - queued + operational.length;
     showText('count', count ? String(count) : '');
-    get('pending-empty').hidden = Boolean(count);
-    setText(get('inbox-note'), isRunning()
-      ? 'Puedes revisar y responder decisiones mientras la tanda está en ejecución.'
+    get('pending-empty').hidden = Boolean(count || queued);
+    setText(get('inbox-note'), queued ? (queued === 1 ? '1 respuesta guardada' : queued + ' respuestas guardadas') +
+      ' para el próximo punto de control.' : isRunning()
+      ? 'Puedes responder decisiones mientras la tanda está en ejecución.'
       : count === 1 ? '1 acción requiere tu atención.' : count ? count + ' acciones requieren tu atención.' : '');
     replaceRows('decision-list', decisions, decisionCard);
-    replaceRows('pending-list', pending.map(entry => ({
+    replaceRows('pending-list', operational.map(entry => ({
       entry, run: state.runs[entry.module], decisionBlocked: hasBlockingDecision(entry.module),
       review: state.reviews.find(review => review.id === entry.module),
     })), pendingCard);
@@ -584,9 +698,10 @@
 
   function render() {
     const batch = getBatch();
-    const current = batch.find(({ id }) => state.runs[id]?.estado !== 'hecho');
+    const current = currentModule(batch);
     const done = batch.filter(({ id }) => state.runs[id]?.estado === 'hecho').length;
     renderExecution(batch, done, current);
+    renderQuota();
     renderProgress(batch, done, current);
     renderInbox();
     renderSettings();
@@ -594,9 +709,11 @@
     renderControls();
   }
 
-  get('start').addEventListener('click', () => primaryAction?.());
+  get('start').addEventListener('click', () => act('start', {}));
   get('stop').addEventListener('click', () => act('stop', {}));
   get('see-pending').addEventListener('click', openInbox);
+  get('settings-open').addEventListener('click', openSettings);
+  get('settings-close').addEventListener('click', () => settingsDialog.close());
   settingsForm.addEventListener('input', () => { settingsEdited = true; });
   get('use-recommended').addEventListener('click', () => {
     settingsEdited = true;
