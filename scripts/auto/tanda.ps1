@@ -838,9 +838,29 @@ function Invoke-Module {
                 }
                 3 {
                     $keepFrontend = $uiMode -in @('manual', 'automática') -or $journal.ui -eq 'aceptada'
+                    $frontend = @(Get-Snapshot -FrontendOnly)
+                    if (!$run.commit -and $uiMode -eq 'automática' -and (Test-NeedsBrowser $frontend) -and
+                        $journal.ui -ne 'aceptada' -and
+                        ($journal.ui -ne 'automatica' -or ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl) -or
+                        $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
+                        Test-BrowserAcceptance 3
+                        $moduleFiles = $moduleFiles + $journal.evidence
+                    }
+                    $browserApproved = $journal.ui -in @('automatica', 'aceptada')
+                    $acceptanceDocs = @($ficha) + $decisionFiles
+                    $uiCandidate = if ($browserApproved) { (Get-Snapshot $acceptanceDocs) -join $nl }
                     if (!$journal.subject) {
-                        $prompt = Get-PhasePrompt 3 "Escribe aceptación y marca de revisión en $ficha. El ejecutor probará y creará el commit."
-                        $response = Invoke-Codex 3 $prompt $moduleFiles -KeepFrontend:$keepFrontend
+                        $extra = "Escribe aceptación y marca de revisión en $ficha. El ejecutor verificará las pruebas y creará el commit."
+                        if ($journal.ui -eq 'automatica') {
+                            $extra += " El ejecutor ya aprobó los criterios de navegador en este candidato. Lee la evidencia: $($journal.evidence -join ', '). Usa esos resultados para la ficha y revisa las comprobaciones técnicas. El navegador se ejecuta fuera del sandbox de esta sesión."
+                        } elseif ($journal.ui -eq 'aceptada') {
+                            $extra += ' El ejecutor ya registró la aceptación humana en navegador. Conserva el candidato y registra la modalidad.'
+                        }
+                        $response = Invoke-Codex 3 (Get-PhasePrompt 3 $extra) $moduleFiles -KeepFrontend:$keepFrontend
+                        if ($browserApproved -and $uiCandidate -cne ((Get-Snapshot $acceptanceDocs) -join $nl)) {
+                            Stop-Auto 'alcance' 'La fase 3 cambió el candidato comprobado en navegador.' 'Compara el diff del módulo con la evidencia antes de reanudar.'
+                        }
+                        if ($journal.ui -eq 'automatica') { $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash }
                         Save-Run 'en curso' 'Ficha de aceptación comprobada en Git.' -Remember
                         Assert-Decisions
                         $subject = ($response -split '\r?\n')[0]
@@ -859,11 +879,8 @@ function Invoke-Module {
                     Assert-Tests 3
                     if (!$run.commit) {
                         $frontend = @(Get-Snapshot -FrontendOnly)
-                        if ($uiMode -eq 'automática' -and (Test-NeedsBrowser $frontend) -and $journal.ui -ne 'aceptada' -and
-                            ($journal.ui -ne 'automatica' -or ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl) -or
-                            $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
-                            Test-BrowserAcceptance 3
-                            $moduleFiles = $moduleFiles + $journal.evidence
+                        if ($browserApproved -and $uiCandidate -cne ((Get-Snapshot $acceptanceDocs) -join $nl)) {
+                            Stop-Auto 'alcance' 'El candidato difiere del comprobado en navegador.' 'Compara el diff del módulo con la evidencia antes de reanudar.'
                         }
                         if ($keepFrontend -and ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl)) {
                             throw 'El frontend difiere del diff de interfaz autorizado para el commit.'
