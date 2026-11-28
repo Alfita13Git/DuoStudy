@@ -89,8 +89,12 @@ function Wait-QuotaClock([DateTimeOffset]$Until) {
     while (($remaining = ($Until - [DateTimeOffset]::Now).TotalSeconds) -gt 0) {
         Assert-PanelRunning
         if ($panelPath -and (Test-Path -LiteralPath "$panelPath.revisar-cuota" -PathType Leaf)) {
-            [IO.File]::Delete("$panelPath.revisar-cuota")
-            return
+            try {
+                [IO.File]::Delete("$panelPath.revisar-cuota")
+                return
+            } catch {
+                # Si Windows mantiene ocupado el aviso, sigue el temporizador normal.
+            }
         }
         Start-Sleep -Seconds ([Math]::Min(2, $remaining))
     }
