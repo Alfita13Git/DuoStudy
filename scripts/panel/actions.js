@@ -20,7 +20,9 @@
   const signatures = new Map();
   const drafts = new Map();
   const controls = new Map();
+  const reloadSessionKey = 'duostudy-panel-renovando-sesion';
   let state;
+  let connected = false;
   let busy = false;
   let readId = 0;
   let settingsEdited = false;
@@ -98,24 +100,48 @@
     }
     const response = await fetch('/api/' + path, options);
     const result = await response.json();
-    if (!response.ok) throw new Error(result.message || 'El servidor rechazó la operación.');
+    if (!response.ok) {
+      const error = new Error(result.message || 'El servidor rechazó la operación.');
+      error.status = response.status;
+      throw error;
+    }
     return result;
   }
 
   async function refresh() {
     const id = ++readId;
+    let latest;
     try {
-      const latest = await request('state');
-      if (id !== readId) return;
-      state = latest;
-      render();
+      latest = await request('state');
     } catch (error) {
-      if (id === readId) feedback(error.message || 'Se perdió la conexión con el panel.', true);
+      if (id !== readId) return;
+      connected = false;
+      if (error.status === 403) {
+        try {
+          if (!sessionStorage.getItem(reloadSessionKey)) {
+            sessionStorage.setItem(reloadSessionKey, 'sí');
+            location.reload();
+            return;
+          }
+        } catch {}
+      }
+      showText('connection', error.status === 403
+        ? 'La sesión del panel caducó. Recarga esta página para reconectar.'
+        : (error.status ? error.message : 'No se pudo actualizar la tanda.') +
+          ' Se intentará de nuevo en unos segundos.');
+      renderControls();
+      return;
     }
+    if (id !== readId) return;
+    state = latest;
+    connected = true;
+    try { sessionStorage.removeItem(reloadSessionKey); } catch {}
+    showText('connection', '');
+    render();
   }
 
   async function act(path, payload, done) {
-    if (busy || !state) return;
+    if (busy || !state || !connected) return;
     busy = true;
     readId++;
     feedback('');
@@ -165,13 +191,12 @@
   }
 
   function currentModule(batch) {
-    const incomplete = batch.filter(({ id }) => state.runs[id]?.estado !== 'hecho');
     if (isRunning()) {
-      const active = state.plan?.activeModule || state.quota?.moduleId;
-      const module = incomplete.find(({ id }) => id === active) ||
-        incomplete.find(({ id }) => state.runs[id]?.estado === 'en curso');
-      if (module) return module;
+      const active = autoWaiting() && state.quota?.moduleId ||
+        (state.execution ? state.execution.moduleId : state.plan?.activeModule);
+      return batch.find(({ id }) => id === active);
     }
+    const incomplete = batch.filter(({ id }) => state.runs[id]?.estado !== 'hecho');
     return incomplete.find(({ id }) => scheduleFor(id)?.status === 'disponible' && !blockedModule(id)) ||
       incomplete.find(({ id }) => !blockedModule(id)) || incomplete[0];
   }
@@ -208,36 +233,66 @@
   function renderExecution(batch, done, module) {
     const run = state.runs[module?.id];
     const job = state.job;
+    const execution = state.execution;
     const scheduled = scheduleFor(module?.id);
-    const quota = state.quota;
-    const waiting = isRunning() ? run?.reintento : null;
+    const quota = state.quota || {};
+    const running = isRunning();
+    const waiting = running ? run?.reintento : null;
     const quotaWaiting = autoWaiting();
-    const blockers = state.pending.filter(entry => entry.module === module?.id);
-    const stopped = run?.estado === 'parado' && !isRunning() && blockers.length > 0;
+    const weeklyLimit = Boolean(module) && !running && quota.status === 'limite_semanal';
+    const startError = !running && job?.status === 'error_arranque';
+    const stopped = !running && run?.estado === 'parado';
+    const globalStop = !running && job?.status === 'parada dura';
+    const blocker = state.pending.find(entry => entry.module === module?.id || globalStop && entry.module === '—');
     const decisionBlocked = Boolean(module && hasBlockingDecision(module.id));
     const dependencyBlocked = scheduled?.status === 'espera_dependencias' || Boolean(module?.blockedBy?.length);
-    const needsAttention = stopped || Boolean(run?.parada_dura) || decisionBlocked || dependencyBlocked;
-    const phase = run?.fase || 1;
-    const label = module ? module.id + ' · ' + phaseName(phase) : 'Hasta ' + state.settings.limit;
+    const needsAttention = !running && (stopped || globalStop || Boolean(run?.parada_dura) || decisionBlocked || dependencyBlocked);
+    const phase = (quotaWaiting && quota.moduleId === module?.id && quota.phase) ||
+      (module && execution?.moduleId === module.id && execution.phase) || run?.fase || (running ? null : 1);
+    const label = module ? [module.id, phaseName(phase)].filter(Boolean).join(' · ') : 'Hasta ' + state.settings.limit;
+    let reason;
+    let nextStep;
+    let showInbox = false;
     setText(get('mode'), state.settings.autonomous === 'sí' ? 'Modo autónomo' : 'Modo manual');
 
-    if (quotaWaiting) {
-      setPill(quota.status === 'espera_5h' ? 'Esperando cuota' : 'Cuota sin verificar', 'paused');
+    if (startError) {
+      setPill('Error de arranque', 'paused');
+      setText(get('next'), 'La tanda no pudo arrancar.');
+      reason = job.message;
+      nextStep = job.nextStep || 'Corrige el problema indicado y pulsa Continuar para volver a intentarlo.';
+    } else if (quotaWaiting) {
+      setPill(quota.status === 'espera_5h' ? 'Esperando cuota' : 'Cuota no verificable', 'paused');
       const nextRead = dateTime(quota.nextCheck);
       setText(get('next'), label + (nextRead ? ' · Próxima lectura ' + nextRead : ''));
+      reason = quota.reason;
+      nextStep = quota.status === 'espera_5h'
+        ? 'El ejecutor reanudará la tanda cuando confirme el 100 % de la ventana de 5 h y más del 5 % semanal.'
+        : 'El ejecutor volverá a consultar la cuota antes de continuar.';
     } else if (waiting) {
       setPill('En espera', 'paused');
-      const time = new Date(waiting.hasta);
-      const clock = Number.isFinite(time.getTime()) ? ' a las ' + time.toLocaleTimeString('es-ES', {
-        hour: '2-digit', minute: '2-digit',
-      }) : '';
-      setText(get('next'), label + ' · Reintento ' + waiting.intento + ' de ' + waiting.maximo + clock);
-    } else if (isRunning()) {
-      setPill(job?.stopping ? 'Deteniendo' : 'En ejecución', 'active');
-      setText(get('next'), module ? label + ' · ' + module.title : 'Comprobando el estado de la tanda');
+      const nextCheck = dateTime(waiting.hasta);
+      setText(get('next'), label + ' · Reintento ' + waiting.intento + ' de ' + waiting.maximo);
+      reason = waiting.motivo;
+      nextStep = nextCheck ? 'El ejecutor volverá a intentarlo el ' + nextCheck + '.' : 'El ejecutor volverá a intentarlo.';
+    } else if (running) {
+      const starting = job?.status === 'arrancando';
+      setPill(job?.stopping ? 'Deteniendo' : starting ? 'Arrancando' : 'En ejecución', 'active');
+      setText(get('next'), module ? label + ' · ' + module.title : starting
+        ? 'Preparando Codex y el ejecutor.' : 'El ejecutor está buscando el siguiente paso.');
+    } else if (weeklyLimit) {
+      setPill('Límite semanal', 'paused');
+      setText(get('next'), label + (job ? ' · Tanda detenida' : ' · Tanda en espera'));
+      reason = quota.reason;
+      nextStep = 'Pulsa Continuar cuando quede más del 5 % semanal.';
     } else if (needsAttention) {
       setPill(dependencyBlocked ? 'Espera dependencias' : decisionBlocked ? 'Decisión pendiente' : 'Detenida', 'paused');
       setText(get('next'), label + ' · Requiere tu intervención');
+      reason = blocker?.reason || scheduled?.reason || (decisionBlocked
+        ? 'Una decisión pendiente afecta a este módulo.' : run?.motivo || job?.message);
+      showInbox = Boolean(blocker || decisionBlocked || dependencyBlocked);
+      nextStep = blocker?.action || (decisionBlocked ? 'Abre Pendientes para revisar la recomendación y responder.'
+        : dependencyBlocked ? 'Revisa las decisiones y los módulos que deben completarse antes de este.'
+          : job?.nextStep || 'Corrige el motivo indicado y pulsa Continuar.');
     } else if (!module) {
       setPill('Completada', 'done');
       setText(get('next'), 'Se cerraron todos los módulos autorizados.');
@@ -249,20 +304,29 @@
       setText(get('next'), label + ' · Hasta ' + state.settings.limit);
     }
 
-    setText(get('start'), isRunning() ? 'Tanda en curso' : 'Continuar');
-    setText(get('current-label'), module ? 'Módulo actual' : 'Estado de la tanda');
-    setText(get('current-title'), module?.title || 'Tanda completada');
+    const activity = execution?.lastActivityAt || run?.actualizado;
+    const activityText = dateTime(activity, activityDateFormatter);
+    get('last-activity').hidden = !activityText;
+    get('activity-time').dateTime = activityText ? new Date(activity).toISOString() : '';
+    setText(get('activity-time'), activityText);
+    setText(get('current-label'), module ? running ? 'Módulo actual' : 'Punto de control' : 'Estado de la tanda');
+    setText(get('current-title'), module?.title || (startError ? 'Error al iniciar' : running
+      ? 'Buscando el siguiente paso' : needsAttention ? 'Tanda detenida' : 'Tanda completada'));
     showText('current-id', module?.id);
     showText('current-context', summary(module));
-    get('current-note').hidden = !needsAttention || isRunning();
-    setText(get('current-reason'), stopped ? run.motivo || blockers[0]?.reason :
-      scheduled?.reason || (decisionBlocked ? 'Hay una decisión pendiente que afecta a este módulo.' : run?.motivo));
+    showText('current-activity', running ? execution?.message : '');
+    showText('codex', job?.desktop?.message);
+    get('current-note').hidden = !(reason || nextStep || showInbox);
+    showText('current-reason', reason);
+    showText('current-step', nextStep);
+    get('see-pending').hidden = !showInbox;
     replaceRows('phases', module ? phases.map((title, index) => {
       const step = index + 1;
       if (step < phase) return { phase: step, title, label: 'Completada', kind: 'done' };
       if (step === phase) {
-        if (stopped) return { phase: step, title, label: 'Detenida', kind: 'paused' };
-        return { phase: step, title, label: isRunning() ? 'En curso' : 'Siguiente', kind: 'active' };
+        if (quotaWaiting || waiting || weeklyLimit) return { phase: step, title, label: 'En espera', kind: 'paused' };
+        if (needsAttention || startError) return { phase: step, title, label: 'Detenida', kind: 'paused' };
+        return { phase: step, title, label: running ? 'En curso' : 'Siguiente', kind: 'active' };
       }
       return { phase: step, title, label: 'Por hacer', kind: 'pending' };
     }) : [], buildPhaseRow);
@@ -289,11 +353,14 @@
   const dateFormatter = new Intl.DateTimeFormat('es-ES', {
     day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
   });
+  const activityDateFormatter = new Intl.DateTimeFormat('es-ES', {
+    day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  });
   const percentFormatter = new Intl.NumberFormat('es-ES', { style: 'percent', maximumFractionDigits: 1 });
 
-  function dateTime(value) {
+  function dateTime(value, formatter = dateFormatter) {
     const time = value && new Date(value);
-    return time && Number.isFinite(time.getTime()) ? dateFormatter.format(time) : '';
+    return time && Number.isFinite(time.getTime()) ? formatter.format(time) : '';
   }
 
   function renderQuota() {
@@ -302,7 +369,7 @@
       lista: ['Verificada', 'done'],
       espera_5h: [quota.active ? 'En espera' : 'Cuota de 5 h baja', 'paused'],
       limite_semanal: ['Límite semanal', 'paused'],
-      cuota_no_verificable: ['Sin verificar', 'paused'],
+      cuota_no_verificable: ['Cuota no verificable', 'paused'],
       inactiva: ['Sin comprobar', 'pending'],
     }[quota.status] || ['Sin comprobar', 'pending'];
     const status = get('quota-status');
@@ -331,7 +398,7 @@
     showText('quota-review', review && 'Revisión · ' + review);
   }
 
-  function moduleRow({ module, run, current, authorized, scheduled, blocked }) {
+  function moduleRow({ module, run, current, authorized, scheduled, blocked, active, paused, phase }) {
     const row = node('li', current ? 'local-module-current' : '');
     const info = node('div');
     info.append(node('strong', '', module.title));
@@ -342,12 +409,13 @@
     if (authorized && run?.estado !== 'hecho' && dependencies?.length) {
       info.append(node('p', 'local-note', 'Bloqueado por ' + dependencies.join(', ')));
     }
-    const detail = run?.estado !== 'hecho' && authorized && run?.fase ? ' · ' + phaseName(run.fase) : '';
+    const detail = run?.estado !== 'hecho' && authorized && phaseName(phase) ? ' · ' + phaseName(phase) : '';
     const [label, kind] = run?.estado === 'hecho' ? ['Cerrado', 'done'] :
       !authorized ? ['Sin autorizar', 'na'] :
+      active ? paused ? ['En espera', 'paused'] : ['En curso', 'active'] :
       scheduled?.status === 'espera_dependencias' || module.blockedBy?.length ? ['Espera dependencias', 'paused'] :
       blocked || run?.estado === 'parado' ? ['Detenido', 'paused'] :
-      run?.estado === 'en curso' ? ['En curso', 'active'] : ['Por hacer', 'pending'];
+      run?.estado === 'en curso' ? ['Punto guardado', 'pending'] : ['Por hacer', 'pending'];
     row.append(node('span', 'local-module-tag', module.id), info, badge(label + detail, kind));
     return row;
   }
@@ -360,10 +428,18 @@
       totalDone + ' de ' + state.modules.length + ' en el roadmap' +
       (held ? ' · ' + held + (held === 1 ? ' bloqueado' : ' bloqueados') : ''));
     setMeter('progress-meter', batch.length, done);
-    replaceRows('module-list', batch.map(module => ({
-      module, run: state.runs[module.id], current: module === current, authorized: true,
-      scheduled: scheduleFor(module.id), blocked: blockedModule(module.id),
-    })), moduleRow);
+    replaceRows('module-list', batch.map(module => {
+      const run = state.runs[module.id];
+      const active = module === current && isRunning();
+      const executionPhase = state.execution?.moduleId === module.id ? state.execution.phase : null;
+      return {
+        module, run, current: module === current, authorized: true,
+        scheduled: scheduleFor(module.id), blocked: blockedModule(module.id), active,
+        paused: active && Boolean(autoWaiting() || run?.reintento),
+        phase: (active && autoWaiting() && state.quota.moduleId === module.id && state.quota.phase) ||
+          executionPhase || run?.fase,
+      };
+    }), moduleRow);
     get('backlog').hidden = !remainder.length;
     setText(get('backlog-heading'), 'Fuera de esta tanda · ' + remainder.length + ' módulos');
     replaceRows('backlog-list', remainder.map(module => ({ module, run: state.runs[module.id], authorized: false })), moduleRow);
@@ -666,8 +742,8 @@
 
   function renderFinish() {
     const job = state.job;
-    get('finish').hidden = !job || isRunning();
-    if (!job || isRunning()) return;
+    get('finish').hidden = !job || isRunning() || job.status === 'error_arranque';
+    if (get('finish').hidden) return;
     const label = { completada: 'Tanda completada', 'pausa solicitada': 'Tanda pausada',
       interrumpida: 'Tanda interrumpida' }[job.status] || 'Tanda detenida';
     setText(get('finish-title'), label);
@@ -682,16 +758,16 @@
 
   function renderControls() {
     const running = isRunning();
-    const current = state && getBatch().find(({ id }) => state.runs[id]?.estado !== 'hecho');
-    get('start').disabled = !state || busy || running || !current;
+    const unavailable = !state || !connected || busy;
+    get('start').disabled = unavailable;
     get('stop').hidden = !state?.job?.active;
-    get('stop').disabled = busy || Boolean(state?.job?.stopping);
-    settingsForm.querySelector('button[type=submit]').disabled = !state || busy || running;
+    get('stop').disabled = unavailable || Boolean(state?.job?.stopping);
+    settingsForm.querySelector('button[type=submit]').disabled = unavailable || running;
     showText('settings-note', running
       ? 'Podrás guardar los ajustes cuando termine la operación en curso.'
       : 'Los ajustes se guardan en un commit local.');
     for (const button of root.querySelectorAll('[data-permission]')) {
-      button.disabled = busy || button.dataset.permission === 'never' ||
+      button.disabled = unavailable || button.dataset.permission === 'never' ||
         (button.dataset.permission === 'idle' && running);
     }
   }
@@ -743,6 +819,9 @@
   } catch {}
   root.hidden = false;
   refresh();
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && !busy) refresh();
+  });
   setInterval(() => {
     if (!busy) refresh();
   }, 3000);

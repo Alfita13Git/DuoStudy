@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import { closeSync, openSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { jobFiles, readJobJson } from './jobs.mjs';
+import { resolvePowerShell7 } from './powershell.mjs';
 import { atomicWrite } from './state.mjs';
 
 // A detached Node process gives PowerShell a regular launch on Windows and keeps
@@ -17,7 +18,7 @@ let exitCode = 1;
 try {
   const fd = openSync(files.output, 'a');
   try {
-    child = spawn('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', 'scripts/auto/tanda.ps1', ...args], {
+    child = spawn(resolvePowerShell7(), ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', 'scripts/auto/tanda.ps1', ...args], {
       cwd: root, env: { ...process.env, DUOSTUDY_PANEL_JOB: uuid },
       stdio: ['ignore', fd, fd], windowsHide: true,
     });
@@ -29,15 +30,20 @@ try {
     child.once('close', code => resolve(code || 1));
   });
 } catch (error) {
-  failure = error.message;
+  failure = error;
 } finally {
   if (!readJobJson(files.result)) {
-    atomicWrite(files.result, JSON.stringify({
-      exitCode, estado: 'interrumpida',
-      mensaje: failure ? 'No se pudo iniciar PowerShell: ' + failure
-        : 'PowerShell terminó sin registrar el resultado de la tanda.',
-      informe: null,
-    }));
+    const result = failure ? {
+      exitCode, estado: 'error_arranque', informe: null,
+      mensaje: 'No se pudo iniciar el ejecutor: ' + failure.message,
+      siguientePaso: failure.code === 'ENOENT'
+        ? 'Comprueba que PowerShell 7 (pwsh) está disponible y vuelve a pulsar Continuar.'
+        : 'Consulta los registros en scripts/auto/logs, corrige el fallo y vuelve a pulsar Continuar.',
+    } : {
+      exitCode, estado: 'interrumpida', informe: null,
+      mensaje: 'PowerShell terminó sin registrar el resultado de la tanda.',
+    };
+    atomicWrite(files.result, JSON.stringify(result));
   }
   rmSync(files.stop, { force: true });
   rmSync(files.note, { force: true });

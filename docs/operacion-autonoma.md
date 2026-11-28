@@ -4,7 +4,7 @@
 
 ```powershell
 pwsh -NoProfile -File scripts/auto/tanda.ps1 -Simulacro
-node scripts/panel/server.mjs
+node scripts/panel/launch.mjs --no-open
 pwsh -NoProfile -File scripts/auto/tanda.ps1
 ```
 
@@ -12,9 +12,9 @@ El simulacro describe el recorrido y deja la comprobación de integridad al arra
 
 ## Panel local
 
-Abre [Abrir panel.cmd](../Abrir%20panel.cmd) desde la carpeta de DuoStudy. El lanzador abre el panel en el navegador predeterminado y reutiliza el servidor de este checkout si ya está activo. Cerrar la pestaña deja la tanda en marcha. Vuelve a abrir el panel para ver su estado.
+Abre [Abrir panel.cmd](../Abrir%20panel.cmd) desde la carpeta de DuoStudy. La primera vez registra una tarea de Windows para tu usuario. La tarea mantiene disponible [el panel local](http://127.0.0.1:4317/) al iniciar sesión, aunque cierres el navegador o la terminal. El lanzador reutiliza el servidor de este repositorio y abre el navegador predeterminado. La tanda se inicia con **Continuar**. Una espera de cuota previamente autorizada puede recuperarse al volver a iniciar sesión.
 
-- **Ejecución** muestra el módulo actual, las fases y la cuota de Codex. Usa **Continuar** para lanzar el trabajo elegible dentro del límite y **Parar** para solicitar un punto seguro.
+- **Ejecución** muestra el módulo y la fase activos, la última actividad registrada y la cuota de Codex. **Continuar** abre el repositorio en Codex de escritorio y retoma el trabajo elegible. Si la tanda ya está activa, conserva esa ejecución. **Parar** solicita un punto seguro. Si el arranque falla, el panel muestra el paso para resolverlo y puedes consultar `scripts/auto/logs/panel-servidor.log`.
 - **Progreso** muestra los módulos cerrados, los que quedan y los prerrequisitos pendientes. Enlaza al roadmap completo.
 - **Pendientes** explica qué entrega cada módulo, qué revisar y qué falta para proseguir. Una decisión puede mostrar hasta tres opciones con sus motivos. Puedes elegir una o escribir tu respuesta. El panel la guarda en los datos locales de DuoStudy, fuera del árbol de trabajo. El ejecutor la registra en el siguiente punto seguro. Las referencias históricas abiertas se pueden consultar en la misma pestaña.
 

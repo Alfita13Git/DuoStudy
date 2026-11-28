@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { atomicWrite, PanelError } from './state.mjs';
@@ -13,6 +13,7 @@ export function jobFiles(logDir, uuid) {
   if (!uuidPattern.test(uuid ?? '')) throw new PanelError('Identificador de tanda inválido.');
   const stem = join(logDir, 'panel-' + uuid);
   return {
+    activity: stem + '.actividad',
     stop: stem + '.stop',
     note: stem + '.fallo.txt',
     output: stem + '.salida.log',
@@ -51,6 +52,10 @@ function workerAlive(pid) {
   }
 }
 
+function fileActivity(file) {
+  return statSync(file, { throwIfNoEntry: false })?.mtimeMs ?? 0;
+}
+
 function tail(file) {
   let fd;
   try {
@@ -78,13 +83,18 @@ export function jobState(logDir, locked = executorLocked(logDir)) {
   const processInfo = readJobJson(files.worker);
   const starting = !processInfo && Date.now() - created < startingGrace;
   const active = !result && (locked || starting || workerAlive(processInfo?.pid));
+  const outputAt = fileActivity(files.output);
+  const latest = Math.max(created ?? 0, outputAt, fileActivity(files.activity), fileActivity(files.result));
   const message = result?.mensaje || tail(files.output) || (active
     ? 'Tanda iniciada.' : 'La ejecución terminó sin registrar un resultado.');
   return {
     uuid, id, active, stopping: active && existsSync(files.stop),
     exitCode: active ? null : result?.exitCode ?? 1,
-    status: result?.estado ?? (active ? null : 'interrumpida'),
+    status: result?.estado ?? (active ? (outputAt ? null : 'arrancando') : 'interrumpida'),
     report: result?.informe ?? null,
+    lastActivityAt: latest ? new Date(latest).toISOString() : null,
+    nextStep: result?.siguientePaso ??
+      (active || result ? null : 'Pulsa Continuar para recuperar el último punto guardado.'),
     message,
   };
 }
@@ -96,7 +106,8 @@ export function startJob(root, logDir, args, id = null, note = null) {
   if (note !== null) atomicWrite(files.note, note);
   atomicWrite(currentFile(logDir), JSON.stringify({ uuid, id, created: Date.now() }));
   const startFailure = error => atomicWrite(files.result, JSON.stringify({
-    exitCode: 1, estado: 'interrumpida', mensaje: 'No se pudo iniciar la tanda: ' + error.message, informe: null,
+    exitCode: 1, estado: 'error_arranque', mensaje: 'No se pudo iniciar el proceso local de la tanda: ' + error.message,
+    siguientePaso: 'Revisa el acceso a Node.js y vuelve a pulsar Continuar.', informe: null,
   }));
   try {
     const child = spawn(process.execPath, [worker, uuid, ...args], {

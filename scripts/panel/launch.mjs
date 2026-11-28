@@ -1,8 +1,10 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, mkdirSync, openSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkout, here, logDir, origin, root } from './runtime.mjs';
+import { checkout, here, logDir, origin, port, root, windowsPowerShell } from './runtime.mjs';
+
+const serverLog = join(logDir, 'panel-servidor.log');
 
 async function probePanel() {
   try {
@@ -11,51 +13,89 @@ async function probePanel() {
     const data = await response.json().catch(() => null);
     return data?.application === 'DuoStudy' && data.checkout === checkout ? 'ready' : 'other';
   } catch (error) {
-    if (error.cause?.code === 'ECONNREFUSED') return 'offline';
-    throw new Error('El puerto del panel no respondió a la comprobación de inicio.');
+    return error.cause?.code === 'ECONNREFUSED' ? 'offline' : 'unavailable';
+  }
+}
+
+function spawnPanel(detached = false) {
+  mkdirSync(logDir, { recursive: true });
+  const fd = openSync(serverLog, 'a');
+  try {
+    return spawn(process.execPath, [join(here, 'server.mjs')], {
+      cwd: root, detached, stdio: ['ignore', fd, fd], windowsHide: true,
+    });
+  } finally {
+    closeSync(fd);
+  }
+}
+
+async function servePanel() {
+  mkdirSync(logDir, { recursive: true });
+  const log = message => appendFileSync(serverLog, new Date().toISOString() + ' ' + message + '\n');
+  log('Supervisor del panel iniciado (PID ' + process.pid + ').');
+  for (;;) {
+    if (await probePanel() === 'offline') {
+      const child = spawnPanel();
+      const result = await new Promise(resolve => {
+        child.once('error', error => resolve(error.message));
+        child.once('exit', (code, signal) => resolve(signal ?? code));
+      });
+      log('Servidor del panel detenido (' + result + '). Se volverá a comprobar el puerto.');
+    }
+    await delay(5_000);
+  }
+}
+
+function startWindowsTask() {
+  const result = spawnSync(windowsPowerShell, [
+    '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', join(here, 'windows-panel.ps1'), '-NodePath', process.execPath, '-Checkout', checkout,
+  ], { cwd: root, windowsHide: true, encoding: 'utf8', timeout: 25_000 });
+  if (result.status !== 0) {
+    const detail = result.stderr?.trim() || result.error?.message;
+    throw new Error('No se pudo preparar el inicio de sesión del panel en Windows.' + (detail ? '\n' + detail : ''));
   }
 }
 
 async function ensurePanel() {
   const first = await probePanel();
-  if (first === 'ready') return;
-  if (first === 'other') throw new Error('El puerto 4317 ya lo usa otro panel o proceso.');
+  if (first === 'other') throw new Error('El puerto ' + port + ' ya lo usa otro panel o proceso.');
 
-  mkdirSync(logDir, { recursive: true });
-  const fd = openSync(join(logDir, 'panel-servidor.log'), 'a');
-  let child;
-  try {
-    child = spawn(process.execPath, [join(here, 'server.mjs')], {
-      cwd: root, detached: true, stdio: ['ignore', fd, fd], windowsHide: true,
-    });
-  } finally {
-    closeSync(fd);
-  }
   let startError;
-  child.once('error', error => { startError = error; });
-  child.unref();
-  for (let attempt = 0; attempt < 40; attempt++) {
+  if (windowsPowerShell) {
+    startWindowsTask();
+  } else if (first === 'offline') {
+    const child = spawnPanel(true);
+    child.once('error', error => { startError = error; });
+    child.unref();
+  }
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
     const status = await probePanel();
     if (status === 'ready') return;
-    if (status === 'other') throw new Error('El puerto 4317 lo ocupó otro panel o proceso.');
+    if (status === 'other') throw new Error('El puerto ' + port + ' lo ocupó otro panel o proceso.');
     if (startError) throw startError;
     await delay(200);
   }
-  throw new Error('El servidor no arrancó. Consulta scripts/auto/logs/panel-servidor.log.');
+  throw new Error('El servidor no respondió. Consulta scripts/auto/logs/panel-servidor.log.');
 }
 
 function openBrowser() {
   const command = "Start-Process -FilePath '" + origin + "/'";
-  const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
+  const result = spawnSync(windowsPowerShell ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
     cwd: root, windowsHide: true, stdio: 'ignore',
   });
   if (result.status !== 0) throw new Error('No se pudo abrir el navegador. Usa ' + origin + '/.');
 }
 
 try {
-  await ensurePanel();
-  if (process.argv[2] === '--no-open') console.log(origin + '/');
-  else openBrowser();
+  if (process.argv[2] === '--service') {
+    await servePanel();
+  } else {
+    await ensurePanel();
+    if (process.argv[2] === '--no-open') console.log(origin + '/');
+    else openBrowser();
+  }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;

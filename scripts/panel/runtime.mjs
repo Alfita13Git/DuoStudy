@@ -15,3 +15,7 @@ const canonicalRoot = realpathSync.native(root);
 export const checkout = createHash('sha256')
   .update(process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot)
   .digest('hex');
+
+export const windowsPowerShell = process.platform === 'win32'
+  ? join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  : null;

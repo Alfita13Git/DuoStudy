@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { PanelError, atomicWrite, exactFields, readModules, readRuns, readSettings,
@@ -10,6 +10,7 @@ import { createModelCatalog } from './models.mjs';
 import { createDecisionResponses, readInbox } from './inbox.mjs';
 import { executorLocked, jobFiles, jobState, readJobJson, startJob } from './jobs.mjs';
 import { createQuotaReader } from './quota.mjs';
+import { ensureCodexDesktop } from './codex-desktop.mjs';
 import { checkout, here, host, hostname, logDir, origin, port, root } from './runtime.mjs';
 
 const getModelCatalog = createModelCatalog(root);
@@ -23,6 +24,7 @@ const tokenBytes = Buffer.from(token);
 const maxBody = 128 * 1024;
 const actions = new Set(['settings', 'start', 'stop', 'accept', 'fail', 'decision', 'prepare-review', 'review-result', 'resolve-stop']);
 let actionBusy = false;
+let continuePending;
 const decisionResponses = createDecisionResponses(root, logDir, batchActive);
 
 function send(response, status, body, type = 'application/json; charset=utf-8') {
@@ -107,7 +109,7 @@ function awaitingUI(run) {
 
 function batchActive() {
   const locked = executorLocked(logDir);
-  return Boolean(locked || jobState(logDir, locked)?.active || actionBusy);
+  return Boolean(locked || jobState(logDir, locked)?.active || actionBusy || continuePending);
 }
 
 function assertIdle() {
@@ -192,20 +194,48 @@ function probeRecovery() {
   }
 }
 
+function saveDesktop(status, message) {
+  mkdirSync(logDir, { recursive: true });
+  const desktop = { status, message, at: new Date().toISOString() };
+  atomicWrite(join(logDir, 'panel-codex.json'), JSON.stringify(desktop));
+}
+
+function executionState(job, locked, plan, quota, runs) {
+  const waiting = quota.active && quotaWaiting.has(quota.status);
+  const moduleId = (waiting ? quota.moduleId : null) ?? plan?.activeModule ?? job?.id ?? null;
+  const run = runs[moduleId];
+  const activity = Math.max(Date.parse(job?.lastActivityAt) || 0, Date.parse(run?.actualizado) || 0,
+    waiting ? Date.parse(quota.checkedAt) || 0 : 0);
+  return {
+    moduleId,
+    phase: (waiting ? quota.phase : null) ?? run?.fase ?? null,
+    lastActivityAt: activity ? new Date(activity).toISOString() : null,
+    message: (locked || job?.active) && !waiting ? run?.motivo ?? null : null,
+  };
+}
+
 async function stateData() {
-  // Protected by the panel session token. Reopening the browser reconnects a
-  // previously authorized wait even when the HTTP process was still alive.
-  probeRecovery();
-  const locked = executorLocked(logDir);
-  const job = jobState(logDir, locked);
+  const running = batchActive();
   const [modelCatalog, quota] = await Promise.all([
-    getModelCatalog(), quotaState(readControl('cuota.json'), locked || job?.active),
+    getModelCatalog(), quotaState(readControl('cuota.json'), running),
   ]);
+  const locked = executorLocked(logDir);
+  const current = jobState(logDir, locked);
+  const desktop = readControl('panel-codex.json');
+  let job = current && { ...current, desktop };
+  if (continuePending && !locked && !current?.active) {
+    job = { status: 'arrancando', message: 'Abriendo Codex y preparando el ejecutor.', desktop };
+  } else if (desktop?.status === 'error' && !locked && !current?.active &&
+      Date.parse(desktop.at) >= (Date.parse(current?.lastActivityAt) || 0)) {
+    job = { status: 'error_arranque', message: desktop.message, lastActivityAt: desktop.at, desktop };
+  }
   const modules = readModules(root);
   const settings = readSettings(root);
   const runs = readRuns(root, modules);
+  const plan = readControl('plan-tanda.json');
   return {
-    settings, runs, locked, job, modelCatalog, quota, plan: readControl('plan-tanda.json'),
+    settings, runs, locked, job, modelCatalog, quota, plan,
+    execution: executionState(job, locked, plan, quota, runs),
     ...readInbox(root, modules, runs, readPending(root), decisionResponses.snapshot()), flowDecisions: readFlowDecisions(root),
     reviews: reviewTargets(root, runs, settings),
   };
@@ -220,6 +250,45 @@ function refresh(message) {
   }
 }
 
+function continueBatch(data) {
+  exactFields(data, [], ['id', 'hastaFase']);
+  if (continuePending) return continuePending;
+  if (actionBusy) throw new PanelError('Espera a que termine la preparación de la revisión y vuelve a pulsar Continuar.');
+  const args = [];
+  if (Object.hasOwn(data, 'id')) {
+    moduleInBatch(data.id, readModules(root), readSettings(root));
+    args.push('-Modulo', data.id);
+  }
+  if (Object.hasOwn(data, 'hastaFase')) {
+    if (!data.id || !Number.isInteger(data.hastaFase) || data.hastaFase < 1 || data.hastaFase > 5) {
+      throw new PanelError('Selecciona un módulo y una fase entera entre 1 y 5 para «Parar tras».');
+    }
+    args.push('-HastaFase', String(data.hastaFase));
+  }
+  continuePending = (async () => {
+    let opened = false;
+    try {
+      await ensureCodexDesktop(root);
+      opened = true;
+      saveDesktop('solicitado', 'Windows recibió la solicitud de abrir DuoStudy en Codex.');
+    } catch (error) {
+      saveDesktop('error', error.message);
+      if (!executorLocked(logDir) && !jobState(logDir)?.active) throw new PanelError(error.message);
+    }
+    const locked = executorLocked(logDir);
+    if (locked || jobState(logDir, locked)?.active) {
+      return opened ? 'La tanda ya está activa. Se conserva la ejecución en curso.' :
+        'La tanda sigue activa. Consulta el aviso de apertura de Codex.';
+    }
+    if (!args.length) {
+      const saved = readControl('cuota.json');
+      if (recoverableQuota(saved)) return startJob(root, logDir, ['-RecuperarCiclo'], saved.moduleId ?? null);
+    }
+    return startJob(root, logDir, args, data.id);
+  })().finally(() => { continuePending = undefined; });
+  return continuePending;
+}
+
 async function doAction(action, data) {
   if (action === 'stop') {
     exactFields(data, []);
@@ -231,6 +300,7 @@ async function doAction(action, data) {
   }
 
   if (action === 'decision') return decisionResponses.submit(data);
+  if (action === 'start') return continueBatch(data);
   assertIdle();
   decisionResponses.apply();
   const modules = readModules(root);
@@ -240,25 +310,6 @@ async function doAction(action, data) {
     return refresh(saveSettings(root, data, modules, catalog));
   }
   const settings = readSettings(root);
-  if (action === 'start') {
-    exactFields(data, [], ['id', 'hastaFase']);
-    const args = [];
-    if (Object.hasOwn(data, 'id')) {
-      moduleInBatch(data.id, modules, settings);
-      args.push('-Modulo', data.id);
-    }
-    if (Object.hasOwn(data, 'hastaFase')) {
-      if (!data.id || !Number.isInteger(data.hastaFase) || data.hastaFase < 1 || data.hastaFase > 5) {
-        throw new PanelError('Selecciona un módulo y una fase entera entre 1 y 5 para «Parar tras».');
-      }
-      args.push('-HastaFase', String(data.hastaFase));
-    }
-    if (!args.length) {
-      const saved = readControl('cuota.json');
-      if (recoverableQuota(saved)) return startJob(root, logDir, ['-RecuperarCiclo'], saved.moduleId ?? null);
-    }
-    return startJob(root, logDir, args, data.id);
-  }
   exactFields(data, action === 'fail' ? ['id', 'note'] : action === 'review-result' ? ['id', 'result'] : ['id']);
   moduleInBatch(data.id, modules, settings);
   if (action === 'resolve-stop') {
@@ -345,6 +396,7 @@ server.listen(port, hostname, () => {
   probeRecovery();
 });
 setInterval(() => {
+  probeRecovery();
   try {
     decisionResponses.apply();
   } catch (error) {

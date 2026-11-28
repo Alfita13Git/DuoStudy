@@ -28,6 +28,7 @@ $panelJob = $env:DUOSTUDY_PANEL_JOB
 $panelPath = if ($panelJob -match '\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\z') {
     Join-Path $logs "panel-$panelJob"
 }
+$nextPanelActivity = [DateTimeOffset]::MinValue
 $decisionFiles = @('docs/cola-decisiones.md', 'docs/decisions.md')
 $batch = @{
     id = [guid]::NewGuid().ToString('N').Substring(0, 12)
@@ -265,10 +266,17 @@ function Get-CodexArgs($Phase, $OutputPath, $Prompt, [switch]$ReadOnly) {
 }
 
 function Invoke-Logged($Executable, [string[]]$Arguments, $Trace, [string]$InputText) {
+    $recordActivity = {
+        if ($panelPath -and [DateTimeOffset]::UtcNow -ge $script:nextPanelActivity) {
+            $script:nextPanelActivity = [DateTimeOffset]::UtcNow.AddSeconds(5)
+            try { Write-Text "$panelPath.actividad" ([DateTimeOffset]::UtcNow.ToString('o')) } catch {}
+        }
+        $_
+    }
     if ($PSBoundParameters.ContainsKey('InputText')) {
-        $output = $InputText | & $Executable @Arguments 2>&1
+        $output = $InputText | & $Executable @Arguments 2>&1 | ForEach-Object -Process $recordActivity
     } else {
-        $output = & $Executable @Arguments 2>&1
+        $output = & $Executable @Arguments 2>&1 | ForEach-Object -Process $recordActivity
     }
     $code = $LASTEXITCODE
     $body = $output -join $nl

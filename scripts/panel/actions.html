@@ -15,15 +15,19 @@
   </nav>
 
   <div class="local-status">
-    <div class="local-status-copy" role="status">
-      <span id="local-job" class="badge badge--pending">Consultando</span>
-      <p id="local-next">Leyendo la tanda…</p>
+    <div class="local-status-main">
+      <div class="local-status-copy" role="status">
+        <span id="local-job" class="badge badge--pending">Consultando</span>
+        <p id="local-next">Leyendo la tanda…</p>
+      </div>
+      <p id="local-last-activity" class="local-note" hidden>Última actividad <time id="local-activity-time"></time></p>
     </div>
     <div class="local-status-actions">
       <button type="button" id="local-start" class="local-button local-primary" disabled>Continuar</button>
       <button type="button" id="local-stop" class="local-button" hidden>Parar</button>
     </div>
   </div>
+  <p id="local-connection" role="status" class="local-feedback local-error" hidden></p>
   <p id="local-feedback" role="status" class="local-feedback" hidden></p>
 
   <section id="local-ejecucion" role="tabpanel" aria-labelledby="local-tab-ejecucion" tabindex="0">
@@ -37,11 +41,14 @@
           <span id="local-current-id" class="local-module-tag" hidden></span>
         </div>
         <p id="local-current-context" class="local-context" hidden></p>
+        <p id="local-current-activity" class="local-note local-activity" hidden></p>
         <ol id="local-phases" class="local-phases" aria-label="Fases del módulo"></ol>
         <div id="local-current-note" class="local-current-note" hidden>
-          <p id="local-current-reason"></p>
-          <button id="local-see-pending" type="button" class="local-text-button">Ver pendiente <span aria-hidden="true">→</span></button>
+          <p id="local-current-reason" hidden></p>
+          <p id="local-current-step" class="local-note" hidden></p>
+          <button id="local-see-pending" type="button" class="local-text-button" hidden>Ver pendientes <span aria-hidden="true">→</span></button>
         </div>
+        <p id="local-codex" class="local-note local-activity" hidden></p>
       </section>
 
       <aside class="local-execution-side">
