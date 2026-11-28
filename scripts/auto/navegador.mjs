@@ -1,5 +1,6 @@
 import { deepStrictEqual, equal, ok } from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -170,7 +171,9 @@ export async function createBrowserSession(root, evidence) {
   const storage = join(scratch, 'materiales');
   mkdirSync(storage);
   const productEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^DUOSTUDY_/iu.test(name)));
+  const materialSession = randomBytes(32).toString('hex');
   const backendEnv = { ...productEnv, DUOSTUDY_DB_PATH: join(scratch, 'duostudy.sqlite3'),
+    DUOSTUDY_MATERIAL_SESSION: materialSession,
     DUOSTUDY_MATERIALS_PATH: storage, LOCALAPPDATA: scratch, PYTHONIOENCODING: 'utf-8' };
   let backPort;
   let origin;
@@ -390,6 +393,11 @@ export async function createBrowserSession(root, evidence) {
     }, 'Chromium no creó una pestaña de prueba.');
     page = await connect(target.webSocketDebuggerUrl);
     await page.send('Page.enable');
+    // The isolated browser profile and backend share a credential for this run.
+    await page.send('Page.addScriptToEvaluateOnNewDocument', {
+      source: 'if (window === window.top && location.origin === ' + JSON.stringify(origin) +
+        ') sessionStorage.setItem("duostudy-material-session", ' + JSON.stringify(materialSession) + ');',
+    });
     await viewport(1280);
     await page.send('Page.bringToFront');
     return { perform, screenshot, close: cleanup, browserVersion };
