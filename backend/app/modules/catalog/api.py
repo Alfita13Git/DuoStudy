@@ -290,8 +290,30 @@ def consultar_material(
     return session.get(MaterialEjercicio, ejercicio_id)
 
 
+MATERIAL_VALIDATION_RESPONSE = {
+    "description": "Error de validación de la ruta o de la carga",
+    "content": {"application/json": {"schema": {
+        "type": "object",
+        "required": ["detail"],
+        "properties": {"detail": {"oneOf": [
+            {"type": "string"},
+            {"type": "array", "items": {
+                "type": "object",
+                "required": ["type", "loc", "msg"],
+                "properties": {
+                    "type": {"type": "string"},
+                    "loc": {"type": "array", "items": {"type": ["string", "integer"]}},
+                    "msg": {"type": "string"},
+                },
+            }},
+        ]}},
+    }}},
+}
+
+
 @router.post(
     MATERIAL_PATH,
+    responses={422: MATERIAL_VALIDATION_RESPONSE},
     status_code=201,
     response_model=MaterialPublico,
     openapi_extra={"requestBody": {
@@ -321,19 +343,29 @@ def adjuntar_material(
 
     try:
         with ExitStack() as cleanup:
-            # SQLite serializa las altas. El registro solo queda visible después de escribir la copia.
+            # End the read transaction before writing to disk.
+            require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+            if session.get(MaterialEjercicio, ejercicio_id) is not None:
+                raise HTTPException(409, "El ejercicio ya tiene un adjunto.")
+            session.rollback()
+            store_material(request.app.state.materials_path, key, content, cleanup)
             with session.begin():
                 if session.scalar(statement) is None:
                     require_exercise(session, asignatura_id, tema_id, ejercicio_id)
                     raise HTTPException(409, "El ejercicio ya tiene un adjunto.")
-                store_material(request.app.state.materials_path, key, content, cleanup)
             cleanup.pop_all()
     except (OSError, SQLAlchemyError) as error:
         raise HTTPException(500, STORAGE_ERROR) from error
     return material
 
 
-@router.get(MATERIAL_PATH + "/archivo", response_class=Response)
+@router.get(
+    MATERIAL_PATH + "/archivo",
+    response_class=Response,
+    responses={200: {"content": {"application/octet-stream": {"schema": {
+        "type": "string", "format": "binary",
+    }}}}},
+)
 def descargar_material(
     asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
     request: Request, session: DatabaseSession,

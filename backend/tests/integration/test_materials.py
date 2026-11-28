@@ -1,6 +1,6 @@
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from threading import Barrier, Event
 from urllib.parse import quote
 
 import pytest
@@ -93,6 +93,7 @@ def test_invalid_format_and_body_limit(client, exercise_material_paths):
         content=b" " * (materials.MAX_BODY_BYTES + 1),
     )
     assert response.status_code == 413
+    assert response.json()["detail"] == materials.BODY_TOO_LARGE
     assert client.get(path).json() is None
     assert not materials_path().exists()
 
@@ -103,7 +104,7 @@ def test_exact_limit_and_second_upload_preserve_original(client, exercise_materi
     assert upload(client, path, data=original + b"Y").status_code == 413
     assert client.get(path).json() is None
     assert not materials_path().exists()
-    saved = upload(client, path, data=original)
+    saved = upload(client, path, data=original, reference="a" * 65536)
     assert saved.status_code == 201
     assert saved.json()["bytes"] == MAX_MATERIAL_BYTES
     assert upload(client, path, data=b"Otro", name="Otro.txt").status_code == 409
@@ -172,3 +173,51 @@ def test_missing_copy_is_reported_after_metadata_lookup(client, exercise_materia
     download = client.get(path + "/archivo")
     assert download.status_code == 404
     assert download.json() == {"detail": "La copia local del archivo no está disponible."}
+
+
+def test_material_openapi_documents_binary_download_and_both_validation_shapes(client):
+    path = "/asignaturas/{asignatura_id}/temas/{tema_id}/ejercicios/{ejercicio_id}/material"
+    routes = client.get("/openapi.json").json()["paths"]
+    download = routes[path + "/archivo"]["get"]["responses"]["200"]["content"]
+    assert download["application/octet-stream"]["schema"] == {"type": "string", "format": "binary"}
+    validation = routes[path]["post"]["responses"]["422"]["content"]["application/json"]["schema"]
+    assert {item["type"] for item in validation["properties"]["detail"]["oneOf"]} == {"string", "array"}
+
+
+def test_pending_disk_write_does_not_block_another_exercise_draft(
+    client, exercise_material_paths, monkeypatch,
+):
+    first, second = exercise_material_paths
+    writing = Event()
+    release = Event()
+    write_bytes = materials.write_bytes
+
+    def paused_write(destination, content):
+        writing.set()
+        assert release.wait(15)
+        write_bytes(destination, content)
+
+    monkeypatch.setattr(materials, "write_bytes", paused_write)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        pending = workers.submit(upload, client, first)
+        try:
+            assert writing.wait(5)
+            draft_path = second.removesuffix("/material") + "/respuesta/borrador"
+            draft = workers.submit(
+                client.put, draft_path, json={"texto": "Borrador sintético", "revision": 0},
+            )
+            assert draft.result(timeout=8).status_code == 200
+            assert client.get(draft_path.removesuffix("/borrador")).json()["borrador"] == "Borrador sintético"
+            assert not pending.done()
+        finally:
+            release.set()
+        assert pending.result(timeout=5).status_code == 201
+
+
+def test_materials_follow_explicit_database_without_material_override(tmp_path, monkeypatch):
+    monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
+    database = tmp_path / "demo" / "catalogo.sqlite3"
+    monkeypatch.setenv("DUOSTUDY_DB_PATH", str(database))
+    assert materials_path() == database.parent / "materials"
+    other = tmp_path / "otro" / "db.sqlite3"
+    assert materials_path(other) == other.parent / "materials"

@@ -1,9 +1,9 @@
 import base64
 import logging
 import os
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from pathlib import Path, PureWindowsPath
-from typing import BinaryIO
+from typing import BinaryIO, Iterator
 from urllib.parse import quote
 
 from fastapi import HTTPException, Request, Response
@@ -13,7 +13,8 @@ from starlette.concurrency import run_in_threadpool
 from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
 
 MAX_ENCODED_BYTES = 4 * ((MAX_MATERIAL_BYTES + 2) // 3)
-MAX_BODY_BYTES = MAX_ENCODED_BYTES + 64 * 1024  # JSON metadata and framing
+MAX_BODY_BYTES = MAX_ENCODED_BYTES + 128 * 1024
+BODY_TOO_LARGE = "La solicitud del adjunto es demasiado grande. Acorta la referencia e inténtalo de nuevo."
 TOO_LARGE = "El archivo supera el límite de 10 MiB."
 STORAGE_ERROR = "No hemos podido guardar el material. Vuelve a intentarlo."
 logger = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ async def read_material_upload(request: Request) -> tuple[str, str, bytes]:
     body = bytearray()
     async for chunk in request.stream():
         if len(body) + len(chunk) > MAX_BODY_BYTES:
-            raise HTTPException(413, TOO_LARGE)
+            raise HTTPException(413, BODY_TOO_LARGE)
         body.extend(chunk)
     return await run_in_threadpool(decode_material, body)
 
@@ -87,11 +88,112 @@ def remove_incomplete_file(path: Path) -> None:
         logger.warning("No se pudo retirar una copia incompleta del material.", exc_info=True)
 
 
+@contextmanager
+def windows_private_handle(path: Path):
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    security = ctypes.WinDLL("advapi32", use_last_error=True)
+    handle_pointer = ctypes.POINTER(wintypes.HANDLE)
+    dword_pointer = ctypes.POINTER(wintypes.DWORD)
+
+    class SecurityAttributes(ctypes.Structure):
+        _fields_ = [
+            ("length", wintypes.DWORD),
+            ("descriptor", wintypes.LPVOID),
+            ("inherit_handle", wintypes.BOOL),
+        ]
+
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.LocalFree.argtypes = [wintypes.HLOCAL]
+    kernel.LocalFree.restype = wintypes.HLOCAL
+    security.OpenProcessToken.argtypes = [wintypes.HANDLE, wintypes.DWORD, handle_pointer]
+    security.GetTokenInformation.argtypes = [
+        wintypes.HANDLE, ctypes.c_int, wintypes.LPVOID, wintypes.DWORD, dword_pointer,
+    ]
+    security.ConvertSidToStringSidW.argtypes = [
+        wintypes.LPVOID, ctypes.POINTER(wintypes.LPWSTR),
+    ]
+    security.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, ctypes.POINTER(wintypes.LPVOID), dword_pointer,
+    ]
+    kernel.GetVolumeInformationW.argtypes = [
+        wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD, dword_pointer,
+        dword_pointer, dword_pointer, wintypes.LPWSTR, wintypes.DWORD,
+    ]
+    kernel.GetVolumePathNameW.argtypes = [wintypes.LPCWSTR, wintypes.LPWSTR, wintypes.DWORD]
+    kernel.CreateFileW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+        ctypes.POINTER(SecurityAttributes), wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE,
+    ]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+
+    volume = ctypes.create_unicode_buffer(32768)
+    flags = wintypes.DWORD()
+    if not kernel.GetVolumePathNameW(str(path.parent), volume, len(volume)):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not kernel.GetVolumeInformationW(volume.value, None, 0, None, None, ctypes.byref(flags), None, 0):
+        raise ctypes.WinError(ctypes.get_last_error())
+    if not flags.value & 0x00000008:  # FILE_PERSISTENT_ACLS
+        raise OSError("El destino no admite ACL persistentes.")
+
+    with ExitStack() as release:
+        token = wintypes.HANDLE()
+        if not security.OpenProcessToken(kernel.GetCurrentProcess(), 0x0008, ctypes.byref(token)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        release.callback(kernel.CloseHandle, token)
+        size = wintypes.DWORD()
+        security.GetTokenInformation(token, 1, None, 0, ctypes.byref(size))  # TokenUser
+        user = ctypes.create_string_buffer(size.value)
+        if not security.GetTokenInformation(token, 1, user, size, ctypes.byref(size)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        user_sid = ctypes.cast(user, ctypes.POINTER(wintypes.LPVOID))[0]
+        sid = wintypes.LPWSTR()
+        if not security.ConvertSidToStringSidW(user_sid, ctypes.byref(sid)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        release.callback(kernel.LocalFree, ctypes.cast(sid, wintypes.HLOCAL))
+        descriptor = wintypes.LPVOID()
+        # Protected DACL with a single explicit grant for the process user.
+        sddl = f"O:{sid.value}D:P(A;;FA;;;{sid.value})"
+        if not security.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl, 1, ctypes.byref(descriptor), None,
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        release.callback(kernel.LocalFree, descriptor)
+        attributes = SecurityAttributes(ctypes.sizeof(SecurityAttributes), descriptor, False)
+        # GENERIC_WRITE, exclusive access, CREATE_NEW, FILE_ATTRIBUTE_NORMAL.
+        handle = kernel.CreateFileW(str(path), 0x40000000, 0, ctypes.byref(attributes), 1, 0x80, None)
+        if handle == wintypes.HANDLE(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+        yield handle, kernel.CloseHandle
+
+
+def open_private_copy(path: Path, cleanup: ExitStack) -> BinaryIO:
+    if os.name == "nt":
+        import msvcrt
+
+        with windows_private_handle(path) as (handle, close_handle):
+            cleanup.callback(remove_incomplete_file, path)
+            try:
+                fd = msvcrt.open_osfhandle(handle, os.O_WRONLY | os.O_BINARY)
+            except OSError:
+                close_handle(handle)
+                raise
+    else:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        cleanup.callback(remove_incomplete_file, path)
+        if os.fstat(fd).st_mode & 0o077:
+            os.close(fd)
+            raise OSError("El destino no restringe el acceso a la copia.")
+    return os.fdopen(fd, "wb")
+
+
 def store_material(root: Path, key: str, content: bytes, cleanup: ExitStack) -> None:
     root.mkdir(parents=True, exist_ok=True)
     path = root / key
-    with path.open("xb") as destination:
-        cleanup.callback(remove_incomplete_file, path)
+    with open_private_copy(path, cleanup) as destination:
         write_bytes(destination, content)
 
 

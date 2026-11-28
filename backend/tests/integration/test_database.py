@@ -144,6 +144,7 @@ def test_path_is_explicit_and_stable(tmp_path, monkeypatch):
 def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
     assert materials_path() == tmp_path / "materiales"
     monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
+    monkeypatch.delenv("DUOSTUDY_DB_PATH")
     expected = Path(__file__).resolve().parents[3] / "data" / "materials"
     assert materials_path() == expected
     monkeypatch.chdir(tmp_path)

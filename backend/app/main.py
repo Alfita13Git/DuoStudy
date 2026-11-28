@@ -38,7 +38,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         try:
             verify_database(engine)
             app.state.engine = engine
-            app.state.materials_path = materials_path()
+            app.state.materials_path = materials_path(db_path)
             yield
         finally:
             engine.dispose()

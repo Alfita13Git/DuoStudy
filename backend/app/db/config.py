@@ -19,9 +19,11 @@ def database_path(override: Path | None = None) -> Path:
     return path.resolve()
 
 
-def materials_path() -> Path:
+def materials_path(db_path: Path | None = None) -> Path:
     configured = os.environ.get("DUOSTUDY_MATERIALS_PATH")
     if configured is None:
+        if db_path is not None or os.environ.get("DUOSTUDY_DB_PATH") is not None:
+            return database_path(db_path).parent / "materials"
         return Path(__file__).resolve().parents[3] / "data" / "materials"
     path = Path(configured).expanduser()
     if not path.is_absolute():
