@@ -2,9 +2,7 @@
 
 ## Módulo en curso
 
-Ninguno. M08 está aceptado por delegación. M09, adjuntar material local a un
-ejercicio, es el siguiente del [roadmap](roadmap.md). Su autorización está en
-[docs/tanda.md](docs/tanda.md).
+M09 está preparado para fase 2; su alcance, criterios y pruebas previstas constan en la [ficha](docs/modules/M09.md). M08 permanece aceptado por delegación.
 
 ## Estado de módulos
 
@@ -18,7 +16,8 @@ ejercicio, es el siguiente del [roadmap](roadmap.md). Su autorización está en
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09–M45 | Pendientes de autorización | — |
+| M09 | Preparado para implementación | — |
+| M10–M45 | Consultar límite de tanda | — |
 
 Las fichas de `docs/modules/` conservan la evidencia de aceptación. El estado
 anterior a la reorganización está en el [histórico de noviembre](docs/log/2026-11.md).
@@ -50,5 +49,5 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Comprobar el límite vigente en [docs/tanda.md](docs/tanda.md). Los ocho módulos
-cerrados conservan sus commits y evidencias en [docs/runs/](docs/runs/).
+Implementar M09 en fase 2 y verificar sus criterios con datos temporales. La preparación no ejecutó pruebas. R12b permanece pendiente para correcciones.
+
