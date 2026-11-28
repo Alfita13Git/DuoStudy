@@ -761,6 +761,10 @@ function Read-Scope($Path) {
     }
 }
 
+function Test-AutoReviewResume($Entry) {
+    return $autonomous -and $Entry.fase -eq 5 -and $Entry.parada_dura -ceq 'hallazgos_persistentes'
+}
+
 function Invoke-Module {
     $hasCheckpoint = Test-Path -LiteralPath $journalPath
     $journal = if ($hasCheckpoint) {
@@ -800,7 +804,11 @@ function Invoke-Module {
         }
         Invoke-DecisionBoundary
         Assert-Decisions
-        if ($resolveForModule -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
+        $resumeCorrection = Test-AutoReviewResume $run
+        if ($resumeCorrection -and ($journal.correction -cne 'con hallazgos' -or $run.revision -cne 'hallazgos' -or $journal.verified)) {
+            Stop-Auto 'alcance' 'El punto de control de la revisión no permite reanudar la corrección.' 'Comprueba el registro y las evidencias de la revisión.'
+        }
+        if (!$resumeCorrection -and $resolveForModule -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
             ($autonomous -or $reviewer -ne 'manual' -or !(Test-PanelReviewChange))) {
             $batch.result = 'parada dura'
             $batch.exitCode = 2
@@ -817,7 +825,9 @@ function Invoke-Module {
             $run.decision_ids = $null
             $journal.retry = $null
             $run.reintento = $null
-            Save-Run 'pendiente' 'Resolución confirmada por el operador.' -Remember
+            $resumeReason = if ($resumeCorrection) { 'Se retoma la corrección automática desde la última revisión.' }
+                else { 'Resolución confirmada por el operador.' }
+            Save-Run 'pendiente' $resumeReason -Remember
         }
         $phaseAllowed = @($ficha) + $decisionFiles
         $scopeFile = Join-Path $logs "$id-alcance.txt"
@@ -972,13 +982,20 @@ function Invoke-Module {
                             $journal.correction = 'con hallazgos'
                             $journal.verified = $false
                             Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
-                            Stop-Auto 'hallazgos_persistentes' 'Quedan hallazgos tras un ciclo de corrección.' "Revisa $reviewRelative y valida la corrección con revisión manual."
                         }
                     }
-                    if (($run.revision -eq 'hallazgos' -or $journal.correction) -and !$journal.verified) {
+                    while (($run.revision -eq 'hallazgos' -or $journal.correction) -and !$journal.verified) {
+                        Assert-PanelRunning
+                        Assert-PlanAuthorization
+                        Invoke-DecisionBoundary
+                        Assert-Decisions
                         $allowed = $moduleFiles + $reviewRelative
+                        if ($autonomous -and $journal.correction -ceq 'con hallazgos') {
+                            $journal.correction = $null
+                            Save-Run 'en curso' 'Nueva corrección técnica a partir de la última revisión.' -Remember
+                        }
                         if (!$journal.correction) {
-                            $extra = "Solo verifica y corrige los hallazgos de $reviewRelative en el alcance: $($moduleFiles -join ', '). Todavía no actualices context.md ni cierres el módulo. Documenta en la ficha qué hallazgos descartas y por qué."
+                            $extra = "Verifica y corrige los hallazgos del último intervalo de $reviewRelative dentro del alcance: $($moduleFiles -join ', '). Conserva los acuerdos previos. Si hace falta una decisión nueva de seguridad, datos o alcance, propónla antes de elegir. No actualices context.md ni cierres el módulo. Documenta qué hallazgos descartas y por qué."
                             $null = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $allowed '-correccion'
                             $journal.correction = 'preparada'
                             Save-Run 'en curso' 'Ciclo de corrección verificado en Git.' -Remember
@@ -1004,7 +1021,11 @@ function Invoke-Module {
                                 $moduleFiles = $moduleFiles + $journal.evidence
                                 $allowed = $moduleFiles + $reviewRelative
                             }
-                            if (@(Get-Changed | Where-Object Path -in $moduleFiles).Count) {
+                            $changed = @(Get-Changed | Where-Object { $_.Path -cin $moduleFiles -and $_.Path -cnotin $decisionFiles })
+                            if ($autonomous -and !$changed.Count) {
+                                Stop-Auto 'correccion_sin_avance' 'La corrección terminó sin cambios comprobables.' "Consulta $reviewRelative y las trazas de la fase."
+                            }
+                            if ($changed.Count -or (!$autonomous -and @(Get-Changed | Where-Object Path -in $moduleFiles).Count)) {
                                 $run.commit = New-ModuleCommit ('{0}: corregir hallazgos de revisión' -f $id) $allowed -ExceptPaths @($reviewRelative)
                             }
                             $journal.correction = 'probada'
@@ -1017,6 +1038,7 @@ function Invoke-Module {
                         if ($run.revision -ne 'OK') {
                             $journal.correction = 'con hallazgos'
                             Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
+                            if ($autonomous -and $run.revision -ceq 'hallazgos') { continue }
                             Stop-Auto 'hallazgos_persistentes' 'Quedan hallazgos tras un ciclo de corrección.' "Revisa $reviewRelative y decide la corrección. Usa el revisor manual para validarla."
                         }
                         $journal.verified = $true
@@ -1271,7 +1293,7 @@ try {
             $candidate = (Read-TandaRuns @($owner))[$owner]
             $decisions = Read-TandaDecisions
             if (@(Get-PendingDecisionIds $owner $decisions).Count -or
-                ($candidate.parada_dura -and !(Test-DecisionResolution $owner $candidate $decisions))) {
+                ($candidate.parada_dura -and !(Test-DecisionResolution $owner $candidate $decisions) -and !(Test-AutoReviewResume $candidate))) {
                 $batch.result = 'pendientes'
                 $batch.message = "$Modulo espera a que $owner libere el árbol de trabajo. Resuelve primero la parada de $owner en Pendientes."
                 Write-Host $batch.message
@@ -1299,7 +1321,7 @@ try {
             if ($entry.estado -eq 'hecho' -and !(Test-Path -LiteralPath (Join-Path $logs "$candidate-estado.json"))) { continue }
             if ($entry.estado -eq 'hecho' -and !@(Get-Changed | Where-Object Path -eq "docs/runs/$candidate.json").Count) { continue }
             if (@(Get-TandaBlockingDependencies $candidate $dependencies $runs).Count) { continue }
-            $autoResolved = Test-DecisionResolution $candidate $entry $decisions
+            $autoResolved = (Test-DecisionResolution $candidate $entry $decisions) -or (Test-AutoReviewResume $entry)
             if (!$explicit -and (($entry.parada_dura -and !$autoResolved) -or
                 @(Get-PendingDecisionIds $candidate $decisions).Count)) {
                 # Los bloqueos ya registrados solo se omiten si el árbol que dejaron está aislado.
@@ -1323,7 +1345,8 @@ try {
         }
         $run = $runs[$id]
         $acceptForModule = !$operatorUsed -and $Aceptar -and $id -eq $Modulo
-        $resolveForModule = (!$operatorUsed -and $ResolverParada -and $id -eq $Modulo) -or (Test-DecisionResolution $id $run $decisions)
+        $resolveForModule = (!$operatorUsed -and $ResolverParada -and $id -eq $Modulo) -or
+            (Test-DecisionResolution $id $run $decisions) -or (Test-AutoReviewResume $run)
         if ($id -eq $Modulo) { $operatorUsed = $true }
         if (!$Simulacro) { Write-TandaPlan $id }
         $ficha = "docs/modules/$id.md"

@@ -99,6 +99,11 @@
       <p id="local-finish-message" class="local-note"></p>
       <p id="local-finish-report" class="local-note"></p>
     </section>
+    <section id="local-incidents" aria-label="Incidencias de ejecución" hidden>
+      <h2>Incidencias de ejecución</h2>
+      <p id="local-inbox-result" class="local-feedback" role="status" hidden></p>
+      <div id="local-pending-list" class="local-inbox"></div>
+    </section>
   </section>
 
   <section id="local-progreso" role="tabpanel" aria-labelledby="local-tab-progreso" tabindex="0" hidden>
@@ -115,17 +120,6 @@
       <summary id="local-backlog-heading">Fuera de esta tanda</summary>
       <ul id="local-backlog-list" class="local-module-list"></ul>
     </details>
-  </section>
-
-  <section id="local-pendientes" role="tabpanel" aria-labelledby="local-tab-pendientes" tabindex="0" hidden>
-    <div class="local-panel-heading">
-      <div><h2>Decisiones y pendientes</h2><p id="local-inbox-note" class="local-note"></p></div>
-    </div>
-    <p id="local-inbox-result" class="local-feedback" role="status" hidden></p>
-    <div id="local-pending-empty" class="card local-empty">No hay acciones que requieran tu intervención.</div>
-    <div id="local-pending-list" class="local-inbox"></div>
-    <div id="local-decision-list" class="local-inbox"></div>
-
     <details id="local-open" class="card local-details" hidden>
       <summary id="local-open-heading">Peticiones del roadmap</summary>
       <p class="local-note">Requisitos abiertos que aún no han llegado a la cola de decisiones de la tanda.</p>
@@ -135,6 +129,14 @@
       <summary>Decisiones tomadas por el flujo</summary>
       <ul id="local-flow-list" class="local-history"></ul>
     </details>
+  </section>
+
+  <section id="local-pendientes" role="tabpanel" aria-labelledby="local-tab-pendientes" tabindex="0" hidden>
+    <div class="local-panel-heading">
+      <div><h2>Decisiones pendientes</h2><p id="local-inbox-note" class="local-note"></p></div>
+    </div>
+    <div id="local-pending-empty" class="card local-empty">No hay decisiones que requieran tu respuesta.</div>
+    <div id="local-decision-list" class="local-inbox"></div>
   </section>
 
   <dialog id="local-ajustes" aria-labelledby="local-settings-heading">

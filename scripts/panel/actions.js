@@ -350,6 +350,8 @@
     showText('current-reason', reason);
     showText('current-step', nextStep);
     get('see-pending').hidden = !showInbox;
+    get('see-pending').dataset.target = decisionBlocked ? 'decisions' : 'incidents';
+    setText(get('see-pending'), decisionBlocked ? 'Ver decisiones' : 'Ver incidencias');
     replaceRows('phases', module ? phases.map((title, index) => {
       const step = index + 1;
       if (step < phase) return { phase: step, title, label: 'Completada', kind: 'done' };
@@ -664,13 +666,14 @@
     const operational = pending.filter(entry => !(entry.actionKind === 'decision' && decisions.some(decision =>
       decision.affected?.includes(entry.module))));
     const queued = decisions.filter(entry => entry.responseStatus === 'queued').length;
-    const count = decisions.length - queued + operational.length;
+    get('incidents').hidden = !operational.length && !result;
+    const count = decisions.length - queued;
     showText('count', count ? String(count) : '');
     get('pending-empty').hidden = Boolean(count || queued);
     setText(get('inbox-note'), queued ? (queued === 1 ? '1 respuesta guardada' : queued + ' respuestas guardadas') +
       ' para el próximo punto de control.' : isRunning()
       ? 'Puedes responder decisiones mientras la tanda está en ejecución.'
-      : count === 1 ? '1 acción requiere tu atención.' : count ? count + ' acciones requieren tu atención.' : '');
+      : count === 1 ? '1 decisión requiere tu respuesta.' : count ? count + ' decisiones requieren tu respuesta.' : '');
     replaceRows('decision-list', decisions, decisionCard);
     replaceRows('pending-list', operational.map(entry => ({
       entry, run: state.runs[entry.module], decisionBlocked: hasBlockingDecision(entry.module),
@@ -826,7 +829,10 @@
 
   get('start').addEventListener('click', () => act('start', {}));
   get('stop').addEventListener('click', () => act('stop', {}));
-  get('see-pending').addEventListener('click', openInbox);
+  get('see-pending').addEventListener('click', () => {
+    if (get('see-pending').dataset.target === 'decisions') openInbox();
+    else get('incidents').scrollIntoView({ block: 'start' });
+  });
   get('settings-open').addEventListener('click', openSettings);
   get('settings-close').addEventListener('click', () => settingsDialog.close());
   settingsForm.addEventListener('input', () => { settingsEdited = true; });
