@@ -23,7 +23,7 @@
   const reloadSessionKey = 'duostudy-panel-renovando-sesion';
   let state;
   let connected = false;
-  let busy = false;
+  let pendingAction;
   let readId = 0;
   let settingsEdited = false;
   let lastFinishedJob;
@@ -141,8 +141,8 @@
   }
 
   async function act(path, payload, done) {
-    if (busy || !state || !connected) return;
-    busy = true;
+    if (pendingAction || !state || !connected) return;
+    pendingAction = path;
     readId++;
     feedback('');
     renderControls();
@@ -155,7 +155,7 @@
       feedback(error.message, true).scrollIntoView({ block: 'nearest' });
       await refresh();
     } finally {
-      busy = false;
+      pendingAction = undefined;
       renderControls();
     }
   }
@@ -178,7 +178,7 @@
   }
 
   function isRunning() {
-    return Boolean(state?.job?.active || state?.locked || autoWaiting());
+    return Boolean(state?.job?.active || state?.job?.status === 'arrancando' || state?.locked || autoWaiting());
   }
 
   function autoWaiting() {
@@ -758,7 +758,7 @@
 
   function renderControls() {
     const running = isRunning();
-    const unavailable = !state || !connected || busy;
+    const unavailable = !state || !connected || Boolean(pendingAction);
     get('start').disabled = unavailable;
     get('stop').hidden = !state?.job?.active;
     get('stop').disabled = unavailable || Boolean(state?.job?.stopping);
@@ -819,10 +819,11 @@
   } catch {}
   root.hidden = false;
   refresh();
+  const canRefresh = () => !pendingAction || pendingAction === 'start';
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && !busy) refresh();
+    if (!document.hidden && canRefresh()) refresh();
   });
   setInterval(() => {
-    if (!busy) refresh();
+    if (canRefresh()) refresh();
   }, 3000);
 })();

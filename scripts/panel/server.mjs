@@ -202,13 +202,15 @@ function saveDesktop(status, message) {
 
 function executionState(job, locked, plan, quota, runs) {
   const waiting = quota.active && quotaWaiting.has(quota.status);
-  const moduleId = (waiting ? quota.moduleId : null) ?? plan?.activeModule ?? job?.id ?? null;
+  const starting = job?.status === 'arrancando' && !locked;
+  const moduleId = (waiting && !starting ? quota.moduleId : null) ??
+    (starting ? null : plan?.activeModule) ?? job?.id ?? null;
   const run = runs[moduleId];
   const activity = Math.max(Date.parse(job?.lastActivityAt) || 0, Date.parse(run?.actualizado) || 0,
     waiting ? Date.parse(quota.checkedAt) || 0 : 0);
   return {
     moduleId,
-    phase: (waiting ? quota.phase : null) ?? run?.fase ?? null,
+    phase: (waiting && !starting ? quota.phase : null) ?? run?.fase ?? null,
     lastActivityAt: activity ? new Date(activity).toISOString() : null,
     message: (locked || job?.active) && !waiting ? run?.motivo ?? null : null,
   };
