@@ -187,7 +187,9 @@
   }
 
   function scheduleFor(id) {
-    return state.plan?.modules?.[id];
+    const scheduled = state.plan?.modules?.[id];
+    if (state.resumableDecisions?.includes(id) && scheduled?.status === 'requiere_atencion') return null;
+    return scheduled;
   }
 
   function currentModule(batch) {
@@ -241,12 +243,13 @@
     const quotaWaiting = autoWaiting();
     const weeklyLimit = Boolean(module) && !running && quota.status === 'limite_semanal';
     const startError = !running && job?.status === 'error_arranque';
-    const stopped = !running && run?.estado === 'parado';
+    const stopped = !running && run?.estado === 'parado' && Boolean(run.parada_dura) &&
+      !state.resumableDecisions?.includes(module?.id);
     const globalStop = !running && job?.status === 'parada dura';
     const blocker = state.pending.find(entry => entry.module === module?.id || globalStop && entry.module === '—');
     const decisionBlocked = Boolean(module && hasBlockingDecision(module.id));
     const dependencyBlocked = scheduled?.status === 'espera_dependencias' || Boolean(module?.blockedBy?.length);
-    const needsAttention = !running && (stopped || globalStop || Boolean(run?.parada_dura) || decisionBlocked || dependencyBlocked);
+    const needsAttention = !running && (stopped || globalStop || decisionBlocked || dependencyBlocked);
     const phase = (quotaWaiting && quota.moduleId === module?.id && quota.phase) ||
       (module && execution?.moduleId === module.id && execution.phase) || run?.fase || (running ? null : 1);
     const label = module ? [module.id, phaseName(phase)].filter(Boolean).join(' · ') : 'Hasta ' + state.settings.limit;
@@ -296,6 +299,10 @@
     } else if (!module) {
       setPill('Completada', 'done');
       setText(get('next'), 'Se cerraron todos los módulos autorizados.');
+    } else if (job?.status === 'pausa solicitada') {
+      setPill('Pausada', 'paused');
+      setText(get('next'), label + ' · Punto guardado');
+      nextStep = 'Pulsa Continuar para retomar la tanda.';
     } else if (job?.status === 'interrumpida' || run?.estado === 'en curso') {
       setPill('Interrumpida', 'paused');
       setText(get('next'), label + ' · Retoma desde el punto guardado');
@@ -347,7 +354,7 @@
     if (state.runs[id]?.estado === 'hecho') return false;
     return ['espera_dependencias', 'requiere_atencion'].includes(scheduleFor(id)?.status) ||
       Boolean(findModule(id)?.blockedBy?.length) ||
-      Boolean(state.runs[id]?.parada_dura) || hasBlockingDecision(id);
+      (Boolean(state.runs[id]?.parada_dura) && !state.resumableDecisions?.includes(id)) || hasBlockingDecision(id);
   }
 
   const dateFormatter = new Intl.DateTimeFormat('es-ES', {
@@ -414,8 +421,8 @@
       !authorized ? ['Sin autorizar', 'na'] :
       active ? paused ? ['En espera', 'paused'] : ['En curso', 'active'] :
       scheduled?.status === 'espera_dependencias' || module.blockedBy?.length ? ['Espera dependencias', 'paused'] :
-      blocked || run?.estado === 'parado' ? ['Detenido', 'paused'] :
-      run?.estado === 'en curso' ? ['Punto guardado', 'pending'] : ['Por hacer', 'pending'];
+      blocked ? ['Detenido', 'paused'] :
+      ['en curso', 'parado'].includes(run?.estado) ? ['Punto guardado', 'pending'] : ['Por hacer', 'pending'];
     row.append(node('span', 'local-module-tag', module.id), info, badge(label + detail, kind));
     return row;
   }

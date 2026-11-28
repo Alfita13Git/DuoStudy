@@ -130,8 +130,7 @@ function enrichDecision(root, entry) {
   return { ...detail, version: decisionVersion(detail) };
 }
 
-function readReferences(root, modules, decisions) {
-  const rows = tableRows(optionalText(join(root, 'docs', 'decisions.md')), ledgerFields) ?? [];
+function readReferences(root, modules, decisions, rows) {
   const latest = new Map(rows.map(([id, text, state, , blocks, source]) => [id, { id, text, state, blocks, source }]));
   for (const line of section(optionalText(join(root, 'context.md')), /^Decisiones abiertas$/u)
     .split(/\r?\n(?=-\s+)/u)) {
@@ -172,15 +171,24 @@ export function readInbox(root, modules, runs, rawPending, responses) {
   const decisions = readDecisions(root).map(entry => ({
     ...enrichDecision(root, entry), affected: affectedModules(entry.blocks, enriched),
   })).map(entry => ({ ...entry, ...responses.status(entry) }));
-  const pending = [...rawPending];
+  const ledger = tableRows(optionalText(join(root, 'docs', 'decisions.md')), ledgerFields) ?? [];
+  const answered = new Set(ledger.filter(([, , state]) => state === 'acordado').map(([id]) => id));
+  const resolved = new Set(decisions.filter(({ state, id }) => state === 'resuelta' && answered.has(id)).map(({ id }) => id));
+  const resumableDecisions = Object.entries(runs).filter(([id, run]) =>
+    run.parada_dura && run.decision_ids?.length && run.decision_ids.every(key => resolved.has(key)) &&
+    !decisions.some(({ state, affected }) => state === 'pendiente' && affected.includes(id))).map(([id]) => id);
+  const pending = rawPending.filter(entry =>
+    !resumableDecisions.includes(entry.module) || runs[entry.module]?.pendiente_id !== entry.id);
   for (const [id, run] of Object.entries(runs)) {
-    if (run.estado !== 'parado' || !run.motivo || pending.some(entry => entry.module === id) ||
+    if (run.estado !== 'parado' || !run.motivo || resumableDecisions.includes(id) ||
+        pending.some(entry => entry.module === id) ||
         /^(?:Límite de fases|Parada solicitada desde el panel)/iu.test(run.motivo)) continue;
     pending.push({ id: 'run-' + id, module: id, phase: run.fase, reason: run.motivo, action: legacyAction(run.motivo), legacy: true });
   }
   return {
     modules: enriched,
     decisions,
+    resumableDecisions,
     pending: pending.map(entry => {
       const module = byId.get(entry.module);
       return {
@@ -191,7 +199,7 @@ export function readInbox(root, modules, runs, rawPending, responses) {
         actionKind: actionKind(runs[entry.module], decisions, entry.module),
       };
     }),
-    openDecisions: readReferences(root, enriched, decisions),
+    openDecisions: readReferences(root, enriched, decisions, ledger),
   };
 }
 
