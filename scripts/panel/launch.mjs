@@ -33,13 +33,27 @@ async function servePanel() {
   mkdirSync(logDir, { recursive: true });
   const log = message => appendFileSync(serverLog, new Date().toISOString() + ' ' + message + '\n');
   log('Supervisor del panel iniciado (PID ' + process.pid + ').');
+  let child;
+  // Task Scheduler can stop its PowerShell process without stopping descendants.
+  // Release the HTTP port in that case without touching a detached batch worker.
+  const taskPid = process.ppid;
+  setInterval(() => {
+    try {
+      process.kill(taskPid, 0);
+    } catch (error) {
+      if (error.code !== 'ESRCH') return;
+      child?.kill();
+      process.exit(0);
+    }
+  }, 2_000).unref();
   for (;;) {
     if (await probePanel() === 'offline') {
-      const child = spawnPanel();
+      child = spawnPanel();
       const result = await new Promise(resolve => {
         child.once('error', error => resolve(error.message));
         child.once('exit', (code, signal) => resolve(signal ?? code));
       });
+      child = undefined;
       log('Servidor del panel detenido (' + result + '). Se volverá a comprobar el puerto.');
     }
     await delay(5_000);
