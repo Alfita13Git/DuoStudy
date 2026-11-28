@@ -178,23 +178,49 @@ def test_missing_copy_is_reported_after_metadata_lookup(client, exercise_materia
     assert download.json() == {"detail": "La copia local del archivo no está disponible."}
 
 
-def test_download_requires_a_local_session(client, db_path, exercise_material_paths):
+def test_material_operations_require_a_local_session(client, db_path, exercise_material_paths):
     path, _ = exercise_material_paths
-    assert upload(client, path).status_code == 201
     with TestClient(create_app(db_path)) as visitor:
         for headers in ({}, {"Authorization": "Bearer " + "0" * 64}):
-            response = visitor.get(path + "/archivo", headers=headers)
-            assert response.status_code == 401
-            assert response.headers["www-authenticate"] == "Bearer"
+            for response in (
+                visitor.get(path, headers=headers),
+                visitor.post(path, headers=headers, json={}),
+                visitor.get(path + "/archivo", headers=headers),
+            ):
+                assert response.status_code == 401
+                assert response.headers["www-authenticate"] == "Bearer"
+    assert client.get(path).json() is None
+    assert upload(client, path).status_code == 201
     assert client.get(path + "/archivo").content == b"material\x00\xff\r\n"
 
 
-def test_download_fails_closed_without_a_configured_session(client, db_path, exercise_material_paths, monkeypatch):
+def test_material_access_without_a_configured_session(client, db_path, exercise_material_paths, monkeypatch):
     path, _ = exercise_material_paths
-    assert upload(client, path).status_code == 201
     monkeypatch.delenv("DUOSTUDY_MATERIAL_SESSION")
     with TestClient(create_app(db_path)) as visitor:
+        assert visitor.get(path, headers=client.headers).status_code == 401
+        assert visitor.post(path, headers=client.headers, json={}).status_code == 401
         assert visitor.get(path + "/archivo", headers=client.headers).status_code == 401
+
+
+def test_interactive_start_provides_an_authorized_link(
+    client, exercise_material_paths, monkeypatch, capsys,
+):
+    from types import SimpleNamespace
+
+    from app import main
+
+    path, _ = exercise_material_paths
+    monkeypatch.setenv("DUOSTUDY_DB_PATH", str(client.app.state.engine.url.database))
+    monkeypatch.delenv("DUOSTUDY_MATERIAL_SESSION")
+    monkeypatch.setattr(main, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: True)))
+    with TestClient(create_app()) as local:
+        line = capsys.readouterr().out.strip()
+        token = line.split("#material-session=", 1)[1]
+        local.headers["Authorization"] = f"Bearer {token}"
+        assert client.get(path).json() is None
+        assert upload(local, path).status_code == 201
+        assert local.get(path + "/archivo").content == b"material\x00\xff\r\n"
 
 
 def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_material_paths):
@@ -244,7 +270,9 @@ def test_material_openapi_documents_binary_download_and_both_validation_shapes(c
     routes = client.get("/openapi.json").json()["paths"]
     post = routes[path]["post"]["responses"]
     download_route = routes[path + "/archivo"]["get"]
-    assert download_route["security"] == [{"HTTPBearer": []}]
+    for route in (routes[path]["get"], routes[path]["post"], download_route):
+        assert route["security"] == [{"HTTPBearer": []}]
+        assert "401" in route["responses"]
     for responses, codes in ((post, ("404", "409", "413", "415")),
                              (download_route["responses"], ("401", "404", "409"))):
         for code in codes:

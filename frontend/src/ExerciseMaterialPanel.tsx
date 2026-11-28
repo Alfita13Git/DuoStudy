@@ -10,6 +10,7 @@ type MaterialProps = { subjectId: number; topicId: number; exerciseId: number }
 export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: MaterialProps) {
   const [material, setMaterial] = useState<ExerciseMaterial | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
@@ -26,8 +27,10 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
       if (signal.aborted) return
       setMaterial(loaded)
       setLoadState('ready')
-    } catch {
-      if (!signal.aborted) setLoadState('error')
+    } catch (failure) {
+      if (signal.aborted) return
+      setLoadError(failure instanceof ApiError ? failure.message : 'No hemos podido consultar el material.')
+      setLoadState('error')
     }
   }, [subjectId, topicId, exerciseId])
 
@@ -120,7 +123,7 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
       {loadState === 'loading' ? 'Cargando el material…' : saving && 'Guardando el adjunto…'}
     </div>
     {loadState === 'error' && <div className="create-error">
-      <p role="alert">No hemos podido consultar el material.</p>
+      <p role="alert">{loadError}</p>
       <button type="button" className="text-button" onClick={() => {
         if (lifetime.current) void load(lifetime.current.signal)
       }}>Reintentar consulta</button>

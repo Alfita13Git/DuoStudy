@@ -2,6 +2,8 @@ from contextlib import asynccontextmanager
 from os import environ
 from pathlib import Path
 import re
+from secrets import token_hex
+import sys
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -42,6 +44,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             app.state.engine = engine
             app.state.materials_path = materials_path(path)
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
+            if not token and db_path is None and sys.stdout.isatty():
+                token = token_hex(32)
+                print(f"Abre DuoStudy desde esta terminal: http://127.0.0.1:5173/#material-session={token}", flush=True)
             app.state.material_session = token if re.fullmatch(r"[a-f0-9]{64}", token) else None
             yield
         finally:

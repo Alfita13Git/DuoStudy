@@ -50,10 +50,12 @@ async function fetchCatalog(
   const timedSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
     : AbortSignal.timeout(12_000)
+  const requestHeaders = new Headers(headers)
+  if (body) requestHeaders.set('Content-Type', 'application/json')
   try {
     return await fetch(`/api/asignaturas${path}`, {
       method, signal: timedSignal, keepalive,
-      headers: body ? { 'Content-Type': 'application/json' } : headers,
+      headers: requestHeaders,
       body,
     })
   } catch (error) {
@@ -295,7 +297,8 @@ function parseMaterial(value: unknown): ExerciseMaterial {
 export async function getExerciseMaterial(
   subjectId: number, topicId: number, exerciseId: number, signal: AbortSignal,
 ): Promise<ExerciseMaterial | null> {
-  const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'GET', undefined, signal)
+  const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'GET', undefined, signal, false, materialSessionHeaders())
+  if (response.status === 401) throw new ApiError(materialSessionMessage, 'server')
   if (!response.ok) throw new ApiError('No hemos podido consultar el material.', 'server')
   const value: unknown = await response.json()
   return value === null ? null : parseMaterial(value)
@@ -319,7 +322,8 @@ export async function attachExerciseMaterial(
 ): Promise<ExerciseMaterial> {
   const contenido_base64 = await encodeFile(file)
   const body = JSON.stringify({ nombre: file.name, referencia: reference, contenido_base64 })
-  const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'POST', body, signal)
+  const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'POST', body, signal, false, materialSessionHeaders())
+  if (response.status === 401) throw new ApiError(materialSessionMessage, 'server')
   if (response.status === 409) throw new ApiError('El ejercicio ya tiene un adjunto.', 'conflict')
   if (response.status === 422 || response.status === 413) {
     const error: { detail?: unknown } | null = await response.json().catch(() => null)
@@ -330,6 +334,7 @@ export async function attachExerciseMaterial(
   return parseMaterial(await response.json())
 }
 
+const materialSessionMessage = 'Abre DuoStudy con una sesión local autorizada para acceder al material.'
 const materialSessionKey = 'duostudy-material-session'
 
 function initializeMaterialSession() {
@@ -340,15 +345,21 @@ function initializeMaterialSession() {
   window.sessionStorage.setItem(materialSessionKey, match[1])
 }
 
-if (typeof window !== 'undefined') initializeMaterialSession()
+if (typeof window !== 'undefined') {
+  initializeMaterialSession()
+  window.addEventListener('hashchange', initializeMaterialSession)
+}
+
+function materialSessionHeaders() {
+  const token = window.sessionStorage.getItem(materialSessionKey)
+  return token ? { Authorization: `Bearer ${token}` } : undefined
+}
 
 export async function getExerciseMaterialFile(
   subjectId: number, topicId: number, exerciseId: number, signal: AbortSignal,
 ): Promise<Blob> {
   const path = materialPath(subjectId, topicId, exerciseId) + '/archivo'
-  const token = window.sessionStorage.getItem(materialSessionKey)
-  const headers = token ? { Authorization: `Bearer ${token}` } : undefined
-  const response = await fetchCatalog(path, 'GET', undefined, signal, false, headers)
+  const response = await fetchCatalog(path, 'GET', undefined, signal, false, materialSessionHeaders())
   if (response.status === 401 || response.status === 409) {
     const problem: unknown = await response.json().catch(() => null)
     const detail = problem && typeof problem === 'object' && 'detail' in problem ? problem.detail : null

@@ -290,7 +290,23 @@ def material_error(description: str) -> dict:
     }
 
 
-@router.get(MATERIAL_PATH, response_model=MaterialPublico | None, responses={
+def require_material_session(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+) -> None:
+    token = request.app.state.material_session
+    if (
+        token is None or credentials is None
+        or not compare_digest(credentials.credentials.encode("utf-8"), token.encode("ascii"))
+    ):
+        raise HTTPException(
+            401, "Abre DuoStudy con una sesión local autorizada para acceder al material.",
+            headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+        )
+
+
+@router.get(MATERIAL_PATH, response_model=MaterialPublico | None, dependencies=[Depends(require_material_session)], responses={
+    401: material_error("Se requiere una sesión local autorizada"),
     404: material_error("Ejercicio no encontrado"),
     409: material_error("Metadatos de material inválidos"),
 })
@@ -329,7 +345,9 @@ MATERIAL_VALIDATION_RESPONSE = {
 
 @router.post(
     MATERIAL_PATH,
+    dependencies=[Depends(require_material_session)],
     responses={
+        401: material_error("Se requiere una sesión local autorizada"),
         404: material_error("Ejercicio no encontrado"),
         409: material_error("El ejercicio ya tiene un adjunto"),
         413: material_error("Archivo o solicitud demasiado grande"),
@@ -380,21 +398,6 @@ def adjuntar_material(
     except (OSError, SQLAlchemyError) as error:
         raise HTTPException(500, STORAGE_ERROR) from error
     return material
-
-
-def require_material_session(
-    request: Request,
-    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
-) -> None:
-    token = request.app.state.material_session
-    if (
-        token is None or credentials is None
-        or not compare_digest(credentials.credentials.encode("utf-8"), token.encode("ascii"))
-    ):
-        raise HTTPException(
-            401, "Abre DuoStudy con una sesión local autorizada para descargar el archivo.",
-            headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
-        )
 
 
 @router.get(
