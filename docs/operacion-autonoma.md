@@ -12,7 +12,9 @@ El simulacro describe el recorrido y deja la comprobación de integridad al arra
 
 ## Panel local
 
-Abre [Abrir panel.cmd](../Abrir%20panel.cmd) desde la carpeta de DuoStudy. La primera vez registra una tarea de Windows para tu usuario. La tarea mantiene disponible [el panel local](http://127.0.0.1:4317/) al iniciar sesión, aunque cierres el navegador o la terminal. El lanzador reutiliza el servidor de este repositorio y abre el navegador predeterminado. La tanda se inicia con **Continuar**. Una espera de cuota previamente autorizada puede recuperarse al volver a iniciar sesión.
+En Windows puedes guardar [duostudy.localhost](http://duostudy.localhost/) como marcador en Chrome. La dirección funciona en este equipo. Para abrir DuoStudy en una ventana de aplicación de Chrome, crea el acceso directo **Panel de DuoStudy** en el escritorio con `node scripts/panel/launch.mjs --install-shortcut` desde el repositorio.
+
+[Abrir panel.cmd](../Abrir%20panel.cmd) registra la tarea de Windows para tu usuario y abre el panel en el navegador predeterminado. La tarea mantiene el panel disponible desde el inicio de sesión, aunque cierres el navegador o la terminal. El acceso directo y el lanzador reutilizan el mismo servidor. Si otro programa ocupa el puerto de la dirección corta, puedes usar [el acceso de respaldo](http://127.0.0.1:4317/). La tanda se inicia con **Continuar**. Una espera de cuota previamente autorizada puede recuperarse al volver a iniciar sesión.
 
 - **Ejecución** muestra el módulo y la fase activos, la última actividad registrada y la cuota de Codex. **Continuar** abre el repositorio en Codex de escritorio y retoma el trabajo elegible. Si la tanda ya está activa, conserva esa ejecución. **Parar** solicita un punto seguro. Si el arranque falla, el panel muestra el paso para resolverlo y puedes consultar `scripts/auto/logs/panel-servidor.log`.
 - **Progreso** muestra los módulos cerrados, los que quedan y los prerrequisitos pendientes. Enlaza al roadmap completo.

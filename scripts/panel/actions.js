@@ -3,9 +3,9 @@
 
   const root = document.getElementById('duostudy-actions');
   const session = document.getElementById('duostudy-panel-session');
-  if (!root || !session || location.protocol !== 'http:' || location.hostname !== '127.0.0.1') return;
-  const { token } = JSON.parse(session.textContent);
-  if (typeof token !== 'string' || !token) return;
+  if (!root || !session) return;
+  const { token, origin } = JSON.parse(session.textContent);
+  if (typeof token !== 'string' || !token || location.origin !== origin) return;
 
   const get = name => root.querySelector('#local-' + name);
   const tabs = [...root.querySelectorAll('[role=tab]')];

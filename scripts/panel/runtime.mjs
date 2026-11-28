@@ -10,6 +10,9 @@ export const hostname = '127.0.0.1';
 export const port = 4317;
 export const host = hostname + ':' + port;
 export const origin = 'http://' + host;
+export const bookmarkHost = 'duostudy.localhost';
+export const bookmarkPort = 80;
+export const bookmarkOrigin = 'http://' + bookmarkHost;
 
 const canonicalRoot = realpathSync.native(root);
 export const checkout = createHash('sha256')

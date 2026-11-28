@@ -2,13 +2,14 @@ import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, mkdirSync, openSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { checkout, here, logDir, origin, port, root, windowsPowerShell } from './runtime.mjs';
+import { bookmarkHost, bookmarkOrigin, checkout, here, hostname, logDir, origin, port, root,
+  windowsPowerShell } from './runtime.mjs';
 
 const serverLog = join(logDir, 'panel-servidor.log');
 
-async function probePanel() {
+async function probePanel(url = origin, headers) {
   try {
-    const response = await fetch(origin + '/health', { signal: AbortSignal.timeout(700), redirect: 'manual' });
+    const response = await fetch(url + '/health', { headers, signal: AbortSignal.timeout(700), redirect: 'manual' });
     if (!response.ok) return 'other';
     const data = await response.json().catch(() => null);
     return data?.application === 'DuoStudy' && data.checkout === checkout ? 'ready' : 'other';
@@ -60,11 +61,15 @@ async function servePanel() {
   }
 }
 
-function startWindowsTask() {
-  const result = spawnSync(windowsPowerShell, [
+function runWindowsPanel(...args) {
+  return spawnSync(windowsPowerShell, [
     '-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
-    '-File', join(here, 'windows-panel.ps1'), '-NodePath', process.execPath, '-Checkout', checkout,
+    '-File', join(here, 'windows-panel.ps1'), ...args,
   ], { cwd: root, windowsHide: true, encoding: 'utf8', timeout: 25_000 });
+}
+
+function startWindowsTask() {
+  const result = runWindowsPanel('-NodePath', process.execPath, '-Checkout', checkout);
   if (result.status !== 0) {
     const detail = result.stderr?.trim() || result.error?.message;
     throw new Error('No se pudo preparar el inicio de sesión del panel en Windows.' + (detail ? '\n' + detail : ''));
@@ -94,21 +99,39 @@ async function ensurePanel() {
   throw new Error('El servidor no respondió. Consulta scripts/auto/logs/panel-servidor.log.');
 }
 
-function openBrowser() {
-  const command = "Start-Process -FilePath '" + origin + "/'";
+function openBrowser(url) {
+  const command = "Start-Process -FilePath '" + url + "' -ErrorAction Stop";
   const result = spawnSync(windowsPowerShell ?? 'powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], {
     cwd: root, windowsHide: true, stdio: 'ignore',
   });
-  if (result.status !== 0) throw new Error('No se pudo abrir el navegador. Usa ' + origin + '/.');
+  if (result.status !== 0) throw new Error('No se pudo abrir el navegador. Usa ' + url + '.');
+}
+
+function installShortcut() {
+  if (!windowsPowerShell) throw new Error('El acceso directo requiere Windows.');
+  const result = runWindowsPanel('-InstallShortcut', '-NodePath', process.execPath);
+  if (result.status !== 0) {
+    const detail = result.stderr?.trim() || result.error?.message;
+    throw new Error('No se pudo crear el acceso a DuoStudy.' + (detail ? '\n' + detail : ''));
+  }
+  console.log(result.stdout.trim());
 }
 
 try {
-  if (process.argv[2] === '--service') {
+  const mode = process.argv[2];
+  if (mode === '--service') {
     await servePanel();
+  } else if (mode === '--install-shortcut') {
+    installShortcut();
   } else {
     await ensurePanel();
-    if (process.argv[2] === '--no-open') console.log(origin + '/');
-    else openBrowser();
+    // Chrome resolves .localhost internally. Check the exact Host over IPv4 first.
+    const bookmark = windowsPowerShell && await probePanel('http://' + hostname, { host: bookmarkHost }) === 'ready';
+    const url = (bookmark ? bookmarkOrigin : origin) + '/';
+    if (mode === '--no-open') console.log(url);
+    else if (mode !== '--app' || !windowsPowerShell || runWindowsPanel('-OpenApp', '-PanelUrl', url).status !== 0) {
+      openBrowser(url);
+    }
   }
 } catch (error) {
   console.error(error.message);

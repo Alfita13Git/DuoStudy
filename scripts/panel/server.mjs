@@ -11,7 +11,8 @@ import { createDecisionResponses, readInbox } from './inbox.mjs';
 import { executorLocked, jobFiles, jobState, readJobJson, startJob } from './jobs.mjs';
 import { createQuotaReader, quotaLimits } from './quota.mjs';
 import { ensureCodexDesktop } from './codex-desktop.mjs';
-import { checkout, here, host, hostname, logDir, origin, port, root } from './runtime.mjs';
+import { bookmarkHost, bookmarkOrigin, bookmarkPort, checkout, here, host, hostname, logDir, origin, port,
+  root, windowsPowerShell } from './runtime.mjs';
 
 const getModelCatalog = createModelCatalog(root);
 const dynamicQuota = createQuotaReader(root);
@@ -47,7 +48,7 @@ function getRoadmapHTML() {
   return readFileSync(output, 'utf8');
 }
 
-function getHTML() {
+function getHTML(panelOrigin) {
   const roadmap = getRoadmapHTML();
   const main = roadmap.indexOf('<h1>Roadmap</h1>');
   const noscript = roadmap.indexOf('<noscript>', main);
@@ -68,7 +69,7 @@ function getHTML() {
     .replace('Activa JavaScript para consultar las vistas del roadmap.', 'Activa JavaScript para usar el panel de DuoStudy.')
     .replace('</head>', () => '<style>' + css + '</style>\n</head>')
     .replace('</body>', () => '<script type="application/json" id="duostudy-panel-session">' +
-      JSON.stringify({ token }) + '</script>\n<script>' + script + '</script>\n</body>');
+      JSON.stringify({ token, origin: panelOrigin }) + '</script>\n<script>' + script + '</script>\n</body>');
 }
 
 function authenticate(request) {
@@ -359,15 +360,18 @@ async function doAction(action, data) {
   throw new PanelError('Acción desconocida.');
 }
 
-const server = createServer(async (request, response) => {
+async function handleRequest(request, response) {
   const headers = request.headersDistinct;
   const requestOrigin = headers.origin;
-  if (headers.host?.length !== 1 || headers.host[0] !== host) {
+  const bookmark = request.socket.localPort === bookmarkPort;
+  const expectedHost = bookmark ? bookmarkHost : host;
+  const panelOrigin = bookmark ? bookmarkOrigin : origin;
+  if (headers.host?.length !== 1 || headers.host[0] !== expectedHost) {
     request.resume();
     return send(response, 421, { message: 'Host no autorizado.' });
   }
   if ((request.method === 'POST' || requestOrigin) &&
-      (requestOrigin?.length !== 1 || requestOrigin[0] !== origin)) {
+      (requestOrigin?.length !== 1 || requestOrigin[0] !== panelOrigin)) {
     request.resume();
     return send(response, 403, { message: 'Origin no autorizado.' });
   }
@@ -378,7 +382,7 @@ const server = createServer(async (request, response) => {
       return send(response, 200, { application: 'DuoStudy', checkout });
     }
     if (request.method === 'GET' && (path === '/' || path === '/roadmap.html' || path === '/docs/roadmap.html')) {
-      return send(response, 200, path === '/' ? getHTML() : getRoadmapHTML(), 'text/html; charset=utf-8');
+      return send(response, 200, path === '/' ? getHTML(panelOrigin) : getRoadmapHTML(), 'text/html; charset=utf-8');
     }
     if ((request.method === 'GET' && action === 'state') || (request.method === 'POST' && actions.has(action))) {
       if (!authenticate(request)) return send(response, 403, { message: 'Token inválido.' });
@@ -397,14 +401,22 @@ const server = createServer(async (request, response) => {
   } finally {
     request.resume();
   }
-});
+}
 
+const server = createServer(handleRequest);
 server.on('error', (error) => {
   console.error('No se pudo abrir ' + origin + ': ' + error.message);
   process.exitCode = 1;
 });
 server.listen(port, hostname, () => {
   console.log('Panel local disponible en ' + origin);
+  if (windowsPowerShell) {
+    const bookmarkServer = createServer(handleRequest);
+    bookmarkServer.on('error', error => {
+      console.warn('No se pudo abrir ' + bookmarkOrigin + '. El panel sigue disponible en ' + origin + '. ' + error.code);
+    });
+    bookmarkServer.listen(bookmarkPort, hostname, () => console.log('Acceso de Chrome disponible en ' + bookmarkOrigin));
+  }
   probeRecovery();
 });
 setInterval(() => {
