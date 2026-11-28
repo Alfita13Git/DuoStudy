@@ -336,13 +336,19 @@ export async function attachExerciseMaterial(
 
 const materialSessionMessage = 'Abre DuoStudy con una sesión local autorizada para acceder al material.'
 const materialSessionKey = 'duostudy-material-session'
+let materialSessionToken: string | undefined
 
 function initializeMaterialSession() {
   const fragment = window.location.hash
-  const match = /^#material-session=([a-f0-9]{64})$/.exec(fragment)
+  const match = /^#material-session=([a-f0-9]{64}|w1\.[a-f0-9]{2,4092})$/.exec(fragment)
   if (!match) return
+  materialSessionToken = match[1]
   window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
-  window.sessionStorage.setItem(materialSessionKey, match[1])
+  try {
+    window.sessionStorage.setItem(materialSessionKey, materialSessionToken)
+  } catch {
+    // The active document can still use the session when browser storage is blocked.
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -351,7 +357,14 @@ if (typeof window !== 'undefined') {
 }
 
 function materialSessionHeaders() {
-  const token = window.sessionStorage.getItem(materialSessionKey)
+  let token = materialSessionToken
+  if (!token) {
+    try {
+      token = window.sessionStorage.getItem(materialSessionKey) ?? undefined
+    } catch {
+      return undefined
+    }
+  }
   return token ? { Authorization: `Bearer ${token}` } : undefined
 }
 

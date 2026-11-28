@@ -2,7 +2,6 @@ from contextlib import asynccontextmanager
 from os import environ
 from pathlib import Path
 import re
-from secrets import token_hex
 import sys
 
 from fastapi import FastAPI, Request
@@ -13,6 +12,7 @@ from app.db.config import database_path, materials_path
 from app.db.connection import make_engine
 from app.db.migrations import MIGRATION_HELP, verify_database
 from app.modules.catalog.api import router
+from app.modules.catalog.materials import interactive_material_session
 
 
 async def validation_error_handler(_request: Request, error: RequestValidationError) -> JSONResponse:
@@ -44,9 +44,14 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             app.state.engine = engine
             app.state.materials_path = materials_path(path)
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
+            app.state.verify_material_session = None
             if not token and db_path is None and sys.stdout.isatty():
-                token = token_hex(32)
-                print(f"Abre DuoStudy desde esta terminal: http://127.0.0.1:5173/#material-session={token}", flush=True)
+                try:
+                    token, app.state.verify_material_session = interactive_material_session(path)
+                except OSError:
+                    print("No se pudo habilitar la sesión local de materiales.", flush=True)
+                else:
+                    print(f"Abre DuoStudy desde esta terminal: http://127.0.0.1:5173/#material-session={token}", flush=True)
             app.state.material_session = token if re.fullmatch(r"[a-f0-9]{64}", token) else None
             yield
         finally:

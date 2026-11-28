@@ -204,14 +204,14 @@ def test_material_access_without_a_configured_session(client, db_path, exercise_
 
 
 def test_interactive_start_provides_an_authorized_link(
-    client, exercise_material_paths, monkeypatch, capsys,
+    client, db_path, exercise_material_paths, monkeypatch, capsys,
 ):
     from types import SimpleNamespace
 
     from app import main
 
     path, _ = exercise_material_paths
-    monkeypatch.setenv("DUOSTUDY_DB_PATH", str(client.app.state.engine.url.database))
+    monkeypatch.setenv("DUOSTUDY_DB_PATH", str(db_path))
     monkeypatch.delenv("DUOSTUDY_MATERIAL_SESSION")
     monkeypatch.setattr(main, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: True)))
     with TestClient(create_app()) as local:
@@ -221,6 +221,18 @@ def test_interactive_start_provides_an_authorized_link(
         assert client.get(path).json() is None
         assert upload(local, path).status_code == 201
         assert local.get(path + "/archivo").content == b"material\x00\xff\r\n"
+
+    if token.startswith("w1."):
+        with TestClient(create_app()) as restarted:
+            capsys.readouterr()
+            assert restarted.get(path).status_code == 401
+            headers = {"Authorization": f"Bearer {token}"}
+            assert restarted.get(path, headers=headers).status_code == 200
+            assert restarted.get(path + "/archivo", headers=headers).content == b"material\x00\xff\r\n"
+            assert restarted.get(path, headers={"Authorization": "Bearer w1.1234"}).status_code == 401
+        _, verify_other_database = materials.interactive_material_session(db_path.with_name("otra.sqlite3"))
+        assert verify_other_database is not None
+        assert not verify_other_database(token)
 
 
 def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_material_paths):

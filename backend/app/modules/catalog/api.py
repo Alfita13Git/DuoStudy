@@ -295,10 +295,12 @@ def require_material_session(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
 ) -> None:
     token = request.app.state.material_session
-    if (
-        token is None or credentials is None
-        or not compare_digest(credentials.credentials.encode("utf-8"), token.encode("ascii"))
-    ):
+    verify = request.app.state.verify_material_session
+    authorized = credentials is not None and (
+        compare_digest(credentials.credentials.encode("utf-8"), token.encode("ascii"))
+        if token is not None else verify is not None and verify(credentials.credentials)
+    )
+    if not authorized:
         raise HTTPException(
             401, "Abre DuoStudy con una sesión local autorizada para acceder al material.",
             headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
