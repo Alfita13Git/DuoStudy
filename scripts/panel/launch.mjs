@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { appendFileSync, closeSync, mkdirSync, openSync } from 'node:fs';
+import { get } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { bookmarkHost, bookmarkOrigin, checkout, here, hostname, logDir, origin, port, root,
@@ -7,15 +8,27 @@ import { bookmarkHost, bookmarkOrigin, checkout, here, hostname, logDir, origin,
 
 const serverLog = join(logDir, 'panel-servidor.log');
 
-async function probePanel(url = origin, headers) {
-  try {
-    const response = await fetch(url + '/health', { headers, signal: AbortSignal.timeout(700), redirect: 'manual' });
-    if (!response.ok) return 'other';
-    const data = await response.json().catch(() => null);
-    return data?.application === 'DuoStudy' && data.checkout === checkout ? 'ready' : 'other';
-  } catch (error) {
-    return error.cause?.code === 'ECONNREFUSED' ? 'offline' : 'unavailable';
-  }
+function probePanel(url = origin, headers) {
+  return new Promise(resolve => {
+    const request = get(url + '/health', { headers, signal: AbortSignal.timeout(700) }, async response => {
+      if (response.statusCode !== 200) {
+        response.resume();
+        return resolve('other');
+      }
+      try {
+        let body = '';
+        for await (const chunk of response) {
+          body += chunk;
+          if (body.length > 4096) return resolve('other');
+        }
+        const data = JSON.parse(body);
+        resolve(data?.application === 'DuoStudy' && data.checkout === checkout ? 'ready' : 'other');
+      } catch (error) {
+        resolve(error instanceof SyntaxError ? 'other' : 'unavailable');
+      }
+    });
+    request.once('error', error => resolve(error.code === 'ECONNREFUSED' ? 'offline' : 'unavailable'));
+  });
 }
 
 function spawnPanel(detached = false) {
