@@ -323,6 +323,11 @@ function Get-PhaseLimitReason {
 
 function Assert-Process($Result, $Label, $Trace, $ModelId) {
     if ($Result.Code -eq 0) { return }
+    if ($Label -like 'Codex *' -and (Test-CodexUsageLimit $Result.Text)) {
+        $failure = [InvalidOperationException]::new("$Label alcanzó el límite de uso. Consulta $Trace.")
+        $failure.Data['CodexUsageLimit'] = $true
+        throw $failure
+    }
     if ($Label -like 'Codex *' -and $Result.Text -match 'model_not_found|model.{0,100}(not supported|not available|does not exist)') {
         throw ('{0}: el modelo configurado «{1}» no está disponible. Corrige el modelo de la fase en docs/tanda.md y consulta {2}.' -f $Label, $ModelId, $Trace)
     }
@@ -374,7 +379,12 @@ function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '',
 }
 
 function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
-    Wait-ForQuota "Codex fase $Phase$Suffix"
+    Invoke-WithQuotaRecovery "Codex fase $Phase$Suffix" {
+        Invoke-CodexAttempt $Phase $Prompt $Allowed $Suffix -KeepFrontend:$KeepFrontend
+    }
+}
+
+function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
     Assert-PanelRunning
     $name = "$id-f$Phase$Suffix"
     $outputFile = Join-Path $logs "$name.md"
@@ -413,8 +423,9 @@ function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, 
     try {
         Assert-Process $result "Codex $id fase $Phase" $trace $phaseProfiles[[string]$Phase].model
     } catch {
-        if (!$hasProposal -or !$_.Exception.Data['AutoTransient']) { throw }
-        $batch.events.Add("$id · llegó una propuesta antes de interrumpirse el transporte. $trace")
+        if (!$hasProposal -or !($_.Exception.Data['AutoTransient'] -or $_.Exception.Data['CodexUsageLimit'])) { throw }
+        if ($_.Exception.Data['CodexUsageLimit']) { $quota.requireFull = $true }
+        $batch.events.Add("$id · se conservó una propuesta antes de la interrupción. $trace")
     }
     if ($hasProposal) { return '' }
     if (!(Test-Path -LiteralPath $outputFile -PathType Leaf)) { throw "Codex no produjo $outputFile." }

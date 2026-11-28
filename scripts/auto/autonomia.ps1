@@ -154,7 +154,10 @@ function Invoke-AutoReadOnly($Prompt, $SchemaName, $Key) {
     if ($cache -and (Test-Path -LiteralPath $cache -PathType Leaf)) {
         return ConvertFrom-Json -InputObject ([IO.File]::ReadAllText($cache)) -AsHashtable
     }
-    Wait-ForQuota $Key
+    Invoke-WithQuotaRecovery $Key { Invoke-AutoReadOnlyAttempt $Prompt $SchemaName $Key }
+}
+
+function Invoke-AutoReadOnlyAttempt($Prompt, $SchemaName, $Key) {
     $cache = Get-QuotaReadCachePath $Key $Prompt $SchemaName
     Assert-PanelRunning
     $folder = Join-Path ([IO.Path]::GetTempPath()) ('DuoStudy-lectura-' + [guid]::NewGuid())

@@ -2,6 +2,12 @@
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot '../cuota-tanda.ps1')
 
+$limit = 'request unauthorized' + [Environment]::NewLine + "ERROR: You$([char]0x2019)ve hit your usage limit."
+if (!(Test-CodexUsageLimit $limit) -or (Test-CodexUsageLimit 'ERROR: 401 Unauthorized') -or
+    (Test-CodexUsageLimit 'ERROR: Too Many Requests')) {
+    throw 'El límite real de uso debe distinguirse de un fallo de sesión y un 429 genérico.'
+}
+
 $cases = @(
     @{ five = 4; week = 2; verified = $true; status = 'lista'; paused = $false }
     @{ five = 3; week = 2; verified = $true; status = 'espera_5h'; paused = $true }
@@ -89,4 +95,23 @@ try {
     [IO.File]::Delete("$panelPath.revisar-cuota")
     [IO.Directory]::Delete($pauseDirectory)
 }
+$attempts = 0
+$gateReads = 0
+function Wait-ForQuota($Step) {
+    $script:gateReads++
+    if ($Step -cne 'Codex fase 5' -or ($script:gateReads -eq 2 -and !$quota.requireFull)) {
+        throw 'El límite de uso debe devolver el mismo paso a la espera de cuota.'
+    }
+}
+$quota.requireFull = $false
+$result = Invoke-WithQuotaRecovery 'Codex fase 5' {
+    $script:attempts++
+    if ($script:attempts -eq 1) {
+        $failure = [InvalidOperationException]::new('Límite de uso simulado.')
+        $failure.Data['CodexUsageLimit'] = $true
+        throw $failure
+    }
+    'Recuperado'
+}
+if ($result -cne 'Recuperado' -or $attempts -ne 2 -or $gateReads -ne 2) { throw 'El paso no se recuperó.' }
 'Política de cuota verificada.'

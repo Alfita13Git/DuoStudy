@@ -2,6 +2,25 @@
 
 $quotaLimits = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'limites-cuota.json') | ConvertFrom-Json
 
+function Test-CodexUsageLimit([string]$Text) {
+    $errors = [regex]::Matches($Text, '(?im)^\s*ERROR:[ \t]*(.+)$')
+    return $errors.Count -gt 0 -and $errors[$errors.Count - 1].Groups[1].Value -match
+        '^(?:you(?:[\u2019\x27]ve| have) hit your usage limit\b|usage_limit_reached\b)'
+}
+
+function Invoke-WithQuotaRecovery($Step, [scriptblock]$Operation) {
+    while ($true) {
+        Wait-ForQuota $Step
+        try {
+            return & $Operation
+        } catch {
+            if (!$_.Exception.Data['CodexUsageLimit']) { throw }
+            $quota.requireFull = $true
+            Write-Host "$id — Codex agotó la cuota. Se conserva el paso $Step."
+        }
+    }
+}
+
 function Test-QuotaPercentage($Value) {
     ($Value -is [int] -or $Value -is [long] -or $Value -is [double] -or $Value -is [decimal]) -and
         $Value -ge 0 -and $Value -le 100

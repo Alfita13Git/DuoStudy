@@ -332,6 +332,16 @@
     showText('current-id', module?.id);
     showText('current-context', summary(module));
     showText('current-activity', running ? execution?.message : '');
+    const tracking = Boolean(module && phase);
+    get('module-progress').hidden = !tracking;
+    if (tracking) {
+      const completed = Math.max(0, phase - 1);
+      const paused = quotaWaiting || waiting || weeklyLimit;
+      const working = running && !paused && job?.status !== 'arrancando';
+      setMeter('module-meter', phases.length, completed);
+      setText(get('module-progress-label'), completed + ' de ' + phases.length + ' fases completadas · ' +
+        (paused ? 'En espera' : working ? 'En ejecución' : needsAttention || startError ? 'Detenida' : 'Punto guardado'));
+    }
     showText('codex', job?.desktop?.message);
     get('current-note').hidden = !(reason || nextStep || showInbox);
     showText('current-reason', reason);
