@@ -194,6 +194,7 @@ function Assert-Decisions {
 }
 
 function Save-Run($State, $Reason, [switch]$Remember) {
+    $stillParked = !$Remember -and $State -ceq 'parado' -and (Test-TandaParkedRun)
     if ($Remember) {
         $journal.head = Invoke-Git rev-parse HEAD
         $journal.snapshot = @(Get-Snapshot)
@@ -204,8 +205,9 @@ function Save-Run($State, $Reason, [switch]$Remember) {
     $run.estado = $State
     $run.motivo = $Reason
     $run.actualizado = [DateTimeOffset]::Now.ToString('o')
-    if ($journal) { Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl) }
+    if ($journal -and !$stillParked) { Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl) }
     Write-Text $runPath (($run | ConvertTo-Json) + $nl)
+    if ($stillParked) { Remember-ManagedRun }
 }
 
 function Assert-Resume {
@@ -1218,8 +1220,28 @@ try {
     $visitedModules = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
     $operatorUsed = $false
     $priority = if ($Modulo -and $ContinuarTanda) { $Modulo } elseif ($savedQuota.moduleId -cin $modules -and
-        !$managedRuns["docs/runs/$($savedQuota.moduleId).json"]) { $savedQuota.moduleId }
+        "docs/runs/$($savedQuota.moduleId).json" -cnotin @(Get-OtherManagedRunPaths)) { $savedQuota.moduleId }
     $selection = if ($priority) { @($priority) + @($modules | Where-Object { $_ -cne $priority }) } else { @($modules) }
+    if ($ResolverParada -and $ContinuarTanda -and !$Simulacro) {
+        $owner = Get-TandaCandidateBeforeRestore $Modulo $modules
+        if ($owner) {
+            Assert-PanelRunning
+            Invoke-DecisionBoundary
+            $candidate = (Read-TandaRuns @($owner))[$owner]
+            $decisions = Read-TandaDecisions
+            if (@(Get-PendingDecisionIds $owner $decisions).Count -or
+                ($candidate.parada_dura -and !(Test-DecisionResolution $owner $candidate $decisions))) {
+                $batch.result = 'pendientes'
+                $batch.message = "$Modulo espera a que $owner libere el árbol de trabajo. Resuelve primero la parada de $owner en Pendientes."
+                Write-Host $batch.message
+                return
+            }
+            $explanation = "$Modulo queda en cola. El ejecutor retoma primero el candidato de $owner que ocupa el árbol de trabajo."
+            $batch.events.Add($explanation)
+            Write-Host $explanation
+            $selection = @($owner) + @($selection | Where-Object { $_ -cne $owner })
+        }
+    }
     while ($true) {
         Assert-PanelRunning
         $run = $null
@@ -1228,6 +1250,7 @@ try {
         if (!$Simulacro) { Invoke-DecisionBoundary }
         $runs = Read-TandaRuns $authorized
         $decisions = Read-TandaDecisions
+        $parkedRuns = @(Get-OtherManagedRunPaths)
         foreach ($candidate in $selection) {
             if ($visitedModules.Contains($candidate)) { continue }
             $entry = $runs[$candidate]
@@ -1239,7 +1262,7 @@ try {
             if (!$explicit -and (($entry.parada_dura -and !$autoResolved) -or
                 @(Get-PendingDecisionIds $candidate $decisions).Count)) {
                 # Los bloqueos ya registrados solo se omiten si el árbol que dejaron está aislado.
-                if ($entry.parada_dura -and !$managedRuns["docs/runs/$candidate.json"] -and !$Simulacro) {
+                if ($entry.parada_dura -and "docs/runs/$candidate.json" -cnotin $parkedRuns -and !$Simulacro) {
                     $id = $candidate
                     break
                 }

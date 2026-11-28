@@ -81,6 +81,32 @@ function Read-TandaShelf($Path) {
     [IO.File]::ReadAllText($Path) | ConvertFrom-Json -AsHashtable
 }
 
+function Get-TandaCandidateBeforeRestore([string]$Requested, [string[]]$Candidates) {
+    $shelfPath = Join-Path $logs "$Requested-estacionado.json"
+    if (!(Test-Path -LiteralPath $shelfPath -PathType Leaf) -or (Read-TandaShelf $shelfPath).estado -cne 'estacionado') { return }
+    $runs = Read-TandaRuns $Candidates
+    $head = Invoke-Git rev-parse HEAD
+    $owners = @(foreach ($candidate in $Candidates) {
+        $entry = $runs[$candidate]
+        if ($candidate -ceq $Requested -or !$entry.commit -or $entry.estado -ceq 'hecho') { continue }
+        $checkpointPath = Join-Path $logs "$candidate-estado.json"
+        if ((Test-Path -LiteralPath $checkpointPath -PathType Leaf) -and (Read-TandaShelf $checkpointPath).head -ceq $head) {
+            $candidate
+        }
+    })
+    if ($owners.Count -eq 1) { $owners[0] }
+}
+
+function Test-TandaParkedRun {
+    $record = Join-Path $logs "$id-estacionado.json"
+    if (!$managedRuns[$runRelative] -or !(Test-Path -LiteralPath $runPath -PathType Leaf) -or
+        (Get-FileHash -LiteralPath $runPath).Hash -cne $managedRuns[$runRelative] -or
+        !(Test-Path -LiteralPath $record -PathType Leaf) -or !(Test-Path -LiteralPath $journalPath -PathType Leaf)) { return $false }
+    $shelf = Read-TandaShelf $record
+    return $shelf.version -eq 1 -and $shelf.module -ceq $id -and $shelf.estado -ceq 'estacionado' -and
+        (Get-FileHash -LiteralPath $journalPath).Hash -ceq $shelf.journalHash
+}
+
 function Write-TandaShelf($Path, $Shelf) {
     Write-Text $Path (($Shelf | ConvertTo-Json -Depth 7) + $nl)
 }
@@ -116,11 +142,14 @@ function Suspend-TandaModule([string[]]$OtherRunPaths = @()) {
         if ($saved.estado -eq 'estacionado') {
             $shared = @($runRelative) + $OtherRunPaths + $decisionFiles
             $foreign = @(Get-Changed | Where-Object { $_.Status[0] -notin @(' ', '?') -or $_.Path -cnotin $shared })
-            if ($foreign.Count -or (Invoke-Git diff --cached --name-only --) -or
-                (Invoke-Git rev-parse --symbolic-full-name HEAD) -cne $saved.branch -or
+            $conflicts = @(@($foreign.Path) + @(Invoke-Git diff --cached --name-only --) | Sort-Object -Unique)
+            if ($conflicts.Count) {
+                return @{ Safe = $false; Conflicts = $conflicts; Reason = "El árbol tiene cambios pendientes en $($conflicts -join ', ')." }
+            }
+            if ((Invoke-Git rev-parse --symbolic-full-name HEAD) -cne $saved.branch -or
                 !(Test-Path -LiteralPath $journalPath) -or
                 (Get-FileHash -LiteralPath $journalPath -Algorithm SHA256).Hash -cne $saved.journalHash) {
-                return @{ Safe = $false; Conflicts = @($foreign.Path); Reason = 'El árbol o el punto de control cambió después del estacionado.' }
+                return @{ Safe = $false; Reason = 'La rama o el punto de control cambió después del estacionado.' }
             }
             return @{ Safe = $true; Paths = @($saved.files | ForEach-Object path); Stash = $saved.stash }
         }
@@ -238,11 +267,13 @@ function Restore-TandaModule([string[]]$OtherRunPaths = @()) {
         Stop-Auto 'alcance' 'El historial ya no contiene la base del estacionado.' "Comprueba $record antes de restaurarlo."
     }
 
-    $workspace = @(Get-Changed)
-    if (@($workspace | Where-Object {
+    $foreign = @(Get-Changed | Where-Object {
         $_.Status[0] -notin @(' ', '?') -or $_.Path -cnotin (@($runRelative) + $OtherRunPaths + $decisionFiles)
-    }).Count -or (Invoke-Git diff --cached --name-only --)) {
-        Stop-Auto 'alcance' 'El árbol actual tiene cambios ajenos al estacionado.' "Conserva los cambios y consulta $record."
+    })
+    $staged = @(Invoke-Git diff --cached --name-only --)
+    if ($foreign.Count -or $staged.Count) {
+        $paths = @($foreign.Path) + $staged | Sort-Object -Unique
+        Stop-Auto 'alcance' "Hay cambios que impiden recuperar ${id}: $($paths -join ', ')." "Conserva esas rutas y consulta $record."
     }
     if (!$hasFiles) {
         $journal.head = $head

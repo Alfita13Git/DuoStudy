@@ -36,6 +36,8 @@ Los fallos transitorios de transporte siguen teniendo reintentos con esperas de 
 
 Para aislar una pausa se coteja el punto de control y se guardan solo los archivos de alcance verificado del módulo. El registro de ejecución queda visible en el panel. Al retomar, el ejecutor comprueba la rama, el historial y las rutas guardadas antes de restaurar. Los cambios ajenos, el índice preparado, un candidato en HEAD pendiente de revisión o las rutas solapadas pueden impedir que continúe la ejecución común. El panel muestra la causa y el trabajo guardado se conserva.
 
+Si **Confirmar y continuar** apunta a un módulo estacionado y otro candidato ocupa el árbol, se retoma primero el candidato si está listo. La confirmación del módulo estacionado queda en cola para la misma tanda. Si hay que resolver una parada del candidato, **Pendientes** muestra el módulo que la tiene.
+
 ## Paradas y resolución
 
 - **Decisiones.** La cola conserva una pregunta compartida con todos los módulos afectados. El panel registra la respuesta humana y las decisiones `provisional (auto)` se muestran con sus razones y fecha. Si hay desacuerdo de clasificación, veto de riesgo o falta de mayoría, revisa la pregunta y las opciones antes de responder.

@@ -24,6 +24,7 @@
   let state;
   let connected = false;
   let pendingAction;
+  let confirmation;
   let readId = 0;
   let settingsEdited = false;
   let lastFinishedJob;
@@ -143,13 +144,20 @@
   async function act(path, payload, done) {
     if (pendingAction || !state || !connected) return;
     pendingAction = path;
+    confirmation = undefined;
+    const previousJob = state.job?.uuid;
     readId++;
     feedback('');
     renderControls();
     try {
       const result = await request(path, payload);
       if (done) done();
-      feedback(result.message || 'Cambios guardados.');
+      if (path === 'resolve-stop') {
+        confirmation = { id: payload.id, previousJob };
+        showText('feedback', 'Comprobando si ' + payload.id + ' puede reanudarse…');
+      } else {
+        feedback(result.message || 'Cambios guardados.');
+      }
       await refresh();
     } catch (error) {
       feedback(error.message, true).scrollIntoView({ block: 'nearest' });
@@ -629,6 +637,15 @@
   }
 
   function renderInbox() {
+    const job = state.job;
+    const finished = Boolean(job?.id && !isRunning());
+    if (confirmation && finished && job.id === confirmation.id && job.uuid !== confirmation.previousJob) {
+      confirmation = undefined;
+      showText('feedback', '');
+    }
+    const result = finished && !confirmation && job.message ? 'Último intento para ' + job.id + ' · ' + job.message : '';
+    showText('inbox-result', result);
+    get('inbox-result').classList.toggle('local-error', Boolean(result && job.exitCode));
     const decisions = state.decisions.filter(entry => entry.state === 'pendiente');
     const pending = state.pending;
     const operational = pending.filter(entry => !(entry.actionKind === 'decision' && decisions.some(decision =>
