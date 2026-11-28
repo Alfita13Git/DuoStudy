@@ -58,6 +58,11 @@ def test_migration_and_repeated_upgrade_preserve_data(tmp_path, from_m08):
                 "SELECT version_num FROM alembic_version"
             ).scalar_one() == "0007_material_ejercicio"
             assert connection.exec_driver_sql("SELECT * FROM material_ejercicio").all() == []
+            with pytest.raises(IntegrityError, match="ck_material_ejercicio_bytes"):
+                connection.exec_driver_sql(
+                    "INSERT INTO material_ejercicio (ejercicio_id, clave, nombre, referencia, bytes) "
+                    "VALUES (1, '0123456789abcdef0123456789abcdef', 'Archivo', 'Referencia', 1.5)"
+                )
             assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
             assert connection.exec_driver_sql("SELECT id, usuario_id, nombre FROM asignaturas").all() == [(1, 1, "Persistente")]
             assert connection.exec_driver_sql("SELECT count(*) FROM usuarios").scalar_one() == 1
@@ -147,6 +152,9 @@ def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
     monkeypatch.delenv("DUOSTUDY_DB_PATH")
     expected = Path(__file__).resolve().parents[3] / "data" / "materials"
     assert materials_path() == expected
+    default_database = database_path()
+    monkeypatch.setenv("DUOSTUDY_DB_PATH", str(default_database))
+    assert materials_path() == materials_path(default_database) == expected
     monkeypatch.chdir(tmp_path)
     assert materials_path() == expected
     for value in ["", "   ", "relative"]:

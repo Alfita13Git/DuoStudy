@@ -4,11 +4,14 @@ from threading import Barrier, Event
 from urllib.parse import quote
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import Session
 
 from app.db.config import materials_path
-from app.db.models import MAX_MATERIAL_BYTES
+from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
+from app.main import create_app
 from app.modules.catalog import materials
 
 
@@ -175,10 +178,79 @@ def test_missing_copy_is_reported_after_metadata_lookup(client, exercise_materia
     assert download.json() == {"detail": "La copia local del archivo no está disponible."}
 
 
+def test_download_requires_a_local_session(client, db_path, exercise_material_paths):
+    path, _ = exercise_material_paths
+    assert upload(client, path).status_code == 201
+    with TestClient(create_app(db_path)) as visitor:
+        for headers in ({}, {"Authorization": "Bearer " + "0" * 64}):
+            response = visitor.get(path + "/archivo", headers=headers)
+            assert response.status_code == 401
+            assert response.headers["www-authenticate"] == "Bearer"
+    assert client.get(path + "/archivo").content == b"material\x00\xff\r\n"
+
+
+def test_download_fails_closed_without_a_configured_session(client, db_path, exercise_material_paths, monkeypatch):
+    path, _ = exercise_material_paths
+    assert upload(client, path).status_code == 201
+    monkeypatch.delenv("DUOSTUDY_MATERIAL_SESSION")
+    with TestClient(create_app(db_path)) as visitor:
+        assert visitor.get(path + "/archivo", headers=client.headers).status_code == 401
+
+
+def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_material_paths):
+    path, _ = exercise_material_paths
+    assert upload(client, path).status_code == 201
+    with client.app.state.engine.begin() as connection:
+        # Simulate the earlier 0007 schema, which lacked the integer check.
+        connection.exec_driver_sql("PRAGMA ignore_check_constraints = ON")
+        try:
+            connection.exec_driver_sql("UPDATE material_ejercicio SET bytes = 1.5")
+        finally:
+            connection.exec_driver_sql("PRAGMA ignore_check_constraints = OFF")
+    assert client.get(path).status_code == 409
+    assert client.get(path + "/archivo").status_code == 409
+
+
+def test_download_checks_the_bytes_actually_returned(client, exercise_material_paths):
+    path, _ = exercise_material_paths
+    assert upload(client, path, data=b"original").status_code == 201
+    [stored] = list(materials_path().iterdir())
+    stored.rename(stored.with_suffix(".original"))
+    stored.write_bytes(b"alterado")
+    response = client.get(path + "/archivo")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "La copia local del archivo ha cambiado."}
+    assert client.get(path).json()["bytes"] == 8
+
+
+def test_legacy_copy_remains_associated_but_is_not_downloadable(client, exercise_material_paths):
+    path, _ = exercise_material_paths
+    assert upload(client, path, data=b"original").status_code == 201
+    [stored] = list(materials_path().iterdir())
+    legacy_key = "0123456789ab4def8123456789abcdef"
+    legacy = stored.with_name(legacy_key)
+    stored.rename(legacy)
+    with Session(client.app.state.engine) as session, session.begin():
+        session.get(MaterialEjercicio, 1).clave = legacy_key
+    assert client.get(path).json()["bytes"] == 8
+    response = client.get(path + "/archivo")
+    assert response.status_code == 409
+    assert response.json() == {"detail": "La copia local está pendiente de verificación."}
+    assert legacy.read_bytes() == b"original"
+
+
 def test_material_openapi_documents_binary_download_and_both_validation_shapes(client):
     path = "/asignaturas/{asignatura_id}/temas/{tema_id}/ejercicios/{ejercicio_id}/material"
     routes = client.get("/openapi.json").json()["paths"]
-    download = routes[path + "/archivo"]["get"]["responses"]["200"]["content"]
+    post = routes[path]["post"]["responses"]
+    download_route = routes[path + "/archivo"]["get"]
+    assert download_route["security"] == [{"HTTPBearer": []}]
+    for responses, codes in ((post, ("404", "409", "413", "415")),
+                             (download_route["responses"], ("401", "404", "409"))):
+        for code in codes:
+            schema = responses[code]["content"]["application/json"]["schema"]
+            assert schema["properties"]["detail"] == {"type": "string"}
+    download = download_route["responses"]["200"]["content"]
     assert download["application/octet-stream"]["schema"] == {"type": "string", "format": "binary"}
     validation = routes[path]["post"]["responses"]["422"]["content"]["application/json"]["schema"]
     assert {item["type"] for item in validation["properties"]["detail"]["oneOf"]} == {"string", "array"}

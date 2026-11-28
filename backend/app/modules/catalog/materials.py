@@ -1,6 +1,8 @@
 import base64
 import logging
 import os
+from hashlib import sha256
+from secrets import compare_digest, token_hex
 from contextlib import ExitStack, contextmanager
 from pathlib import Path, PureWindowsPath
 from typing import BinaryIO, Iterator
@@ -197,7 +199,22 @@ def store_material(root: Path, key: str, content: bytes, cleanup: ExitStack) -> 
         write_bytes(destination, content)
 
 
+def material_key(content: bytes) -> str:
+    # This nibble replaces the UUID version marker (4) used by older copies.
+    nonce = token_hex(4)[:7]
+    return nonce + material_fingerprint(nonce, content)
+
+
+def material_fingerprint(nonce: str, content: bytes) -> str:
+    digest = sha256(nonce.encode("ascii") + content).hexdigest()[:24]
+    return digest[:5] + "8" + digest[5:]
+
+
 def download_material(root: Path, material: MaterialEjercicio) -> Response:
+    if material.clave[12] != "8":
+        raise HTTPException(409, "La copia local está pendiente de verificación.")
+    if type(material.bytes) is not int or not 1 <= material.bytes <= MAX_MATERIAL_BYTES:
+        raise HTTPException(409, "El tamaño registrado del archivo no es válido.")
     path = root / material.clave
     try:
         if path.is_symlink() or not path.is_file():
@@ -210,11 +227,14 @@ def download_material(root: Path, material: MaterialEjercicio) -> Response:
         raise HTTPException(500, "No hemos podido leer la copia local del archivo.") from error
     if len(content) != material.bytes:
         raise HTTPException(409, "La copia local del archivo está incompleta o cambió de tamaño.")
+    if not compare_digest(material.clave[7:], material_fingerprint(material.clave[:7], content)):
+        raise HTTPException(409, "La copia local del archivo ha cambiado.")
     return Response(
         content,
         media_type="application/octet-stream",
         headers={
             "Cache-Control": "no-store",
+            "Cross-Origin-Resource-Policy": "same-origin",
             "Content-Disposition": "attachment; filename*=UTF-8''" + quote(material.nombre, safe=""),
             "X-Content-Type-Options": "nosniff",
         },

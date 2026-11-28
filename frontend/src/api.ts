@@ -45,6 +45,7 @@ async function fetchCatalog(
   body?: string,
   signal?: AbortSignal,
   keepalive = false,
+  headers?: HeadersInit,
 ): Promise<Response> {
   const timedSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
@@ -52,7 +53,7 @@ async function fetchCatalog(
   try {
     return await fetch(`/api/asignaturas${path}`, {
       method, signal: timedSignal, keepalive,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: body ? { 'Content-Type': 'application/json' } : headers,
       body,
     })
   } catch (error) {
@@ -329,11 +330,32 @@ export async function attachExerciseMaterial(
   return parseMaterial(await response.json())
 }
 
+const materialSessionKey = 'duostudy-material-session'
+
+function initializeMaterialSession() {
+  const fragment = window.location.hash
+  const match = /^#material-session=([a-f0-9]{64})$/.exec(fragment)
+  if (!match) return
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  window.sessionStorage.setItem(materialSessionKey, match[1])
+}
+
+if (typeof window !== 'undefined') initializeMaterialSession()
+
 export async function getExerciseMaterialFile(
   subjectId: number, topicId: number, exerciseId: number, signal: AbortSignal,
 ): Promise<Blob> {
   const path = materialPath(subjectId, topicId, exerciseId) + '/archivo'
-  const response = await fetchCatalog(path, 'GET', undefined, signal)
+  const token = window.sessionStorage.getItem(materialSessionKey)
+  const headers = token ? { Authorization: `Bearer ${token}` } : undefined
+  const response = await fetchCatalog(path, 'GET', undefined, signal, false, headers)
+  if (response.status === 401 || response.status === 409) {
+    const problem: unknown = await response.json().catch(() => null)
+    const detail = problem && typeof problem === 'object' && 'detail' in problem ? problem.detail : null
+    if (typeof detail === 'string') {
+      throw new ApiError(detail, response.status === 409 ? 'conflict' : 'server')
+    }
+  }
   if (response.status === 404) throw new ApiError('La copia local del archivo no está disponible.', 'not-found')
   if (!response.ok) throw new ApiError('No hemos podido descargar la copia local del archivo.', 'server')
   return response.blob()

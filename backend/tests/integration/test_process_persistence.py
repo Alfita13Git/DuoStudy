@@ -43,6 +43,7 @@ def running_server(tmp_path, name, environment):
                     time.sleep(0.05)
                 else:
                     raise AssertionError(f"El servidor no arrancó: {log_path.read_text(encoding='utf-8')}")
+                client.headers["Authorization"] = f"Bearer {environment['DUOSTUDY_MATERIAL_SESSION']}"
                 yield client, url, process.pid
         finally:
             try:

@@ -1,5 +1,7 @@
 from contextlib import asynccontextmanager
+from os import environ
 from pathlib import Path
+import re
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -38,7 +40,9 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         try:
             verify_database(engine)
             app.state.engine = engine
-            app.state.materials_path = materials_path(db_path)
+            app.state.materials_path = materials_path(path)
+            token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
+            app.state.material_session = token if re.fullmatch(r"[a-f0-9]{64}", token) else None
             yield
         finally:
             engine.dispose()

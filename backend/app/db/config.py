@@ -22,9 +22,13 @@ def database_path(override: Path | None = None) -> Path:
 def materials_path(db_path: Path | None = None) -> Path:
     configured = os.environ.get("DUOSTUDY_MATERIALS_PATH")
     if configured is None:
-        if db_path is not None or os.environ.get("DUOSTUDY_DB_PATH") is not None:
-            return database_path(db_path).parent / "materials"
-        return Path(__file__).resolve().parents[3] / "data" / "materials"
+        resolved = database_path(db_path)
+        local_app_data = os.environ.get("LOCALAPPDATA")
+        if local_app_data:
+            default = Path(local_app_data) / "DuoStudy" / "duostudy.sqlite3"
+            if resolved == default.resolve():
+                return Path(__file__).resolve().parents[3] / "data" / "materials"
+        return resolved.parent / "materials"
     path = Path(configured).expanduser()
     if not path.is_absolute():
         raise ValueError("DUOSTUDY_MATERIALS_PATH debe ser una ruta absoluta.")

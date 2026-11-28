@@ -1,9 +1,10 @@
 from collections.abc import Iterator
 from contextlib import ExitStack
 from typing import Annotated, Literal
-from uuid import uuid4
+from secrets import compare_digest
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import literal, select, update
 from sqlalchemy.dialects.sqlite import insert
@@ -16,7 +17,7 @@ from app.db.models import (
 )
 from app.modules.catalog.materials import (
     STORAGE_ERROR, MaterialCarga, MaterialPublico, download_material, read_material_upload,
-    store_material,
+    material_key, store_material,
 )
 
 router = APIRouter(prefix="/asignaturas", tags=["asignaturas"])
@@ -280,14 +281,29 @@ def owned_exercise_ids(asignatura_id: int, tema_id: int, ejercicio_id: int):
     )
 
 
-@router.get(MATERIAL_PATH, response_model=MaterialPublico | None)
+def material_error(description: str) -> dict:
+    return {
+        "description": description,
+        "content": {"application/json": {"schema": {
+            "type": "object", "required": ["detail"], "properties": {"detail": {"type": "string"}},
+        }}},
+    }
+
+
+@router.get(MATERIAL_PATH, response_model=MaterialPublico | None, responses={
+    404: material_error("Ejercicio no encontrado"),
+    409: material_error("Metadatos de material inválidos"),
+})
 def consultar_material(
     asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
     response: Response, session: DatabaseSession,
 ) -> MaterialEjercicio | None:
     require_exercise(session, asignatura_id, tema_id, ejercicio_id)
     response.headers["Cache-Control"] = "no-store"
-    return session.get(MaterialEjercicio, ejercicio_id)
+    material = session.get(MaterialEjercicio, ejercicio_id)
+    if material is not None and type(material.bytes) is not int:
+        raise HTTPException(409, "El tamaño registrado del archivo no es válido.")
+    return material
 
 
 MATERIAL_VALIDATION_RESPONSE = {
@@ -313,7 +329,14 @@ MATERIAL_VALIDATION_RESPONSE = {
 
 @router.post(
     MATERIAL_PATH,
-    responses={422: MATERIAL_VALIDATION_RESPONSE},
+    responses={
+        404: material_error("Ejercicio no encontrado"),
+        409: material_error("El ejercicio ya tiene un adjunto"),
+        413: material_error("Archivo o solicitud demasiado grande"),
+        415: material_error("Tipo de contenido no admitido"),
+        422: MATERIAL_VALIDATION_RESPONSE,
+        500: material_error("Error al guardar el material"),
+    },
     status_code=201,
     response_model=MaterialPublico,
     openapi_extra={"requestBody": {
@@ -327,7 +350,7 @@ def adjuntar_material(
 ) -> MaterialPublico:
     name, reference, content = upload
     material = MaterialPublico(nombre=name, referencia=reference, bytes=len(content))
-    key = uuid4().hex
+    key = material_key(content)
     eligible = owned_exercise_ids(asignatura_id, tema_id, ejercicio_id)
     statement = (
         insert(MaterialEjercicio)
@@ -359,12 +382,34 @@ def adjuntar_material(
     return material
 
 
+def require_material_session(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
+) -> None:
+    token = request.app.state.material_session
+    if (
+        token is None or credentials is None
+        or not compare_digest(credentials.credentials.encode("utf-8"), token.encode("ascii"))
+    ):
+        raise HTTPException(
+            401, "Abre DuoStudy con una sesión local autorizada para descargar el archivo.",
+            headers={"WWW-Authenticate": "Bearer", "Cache-Control": "no-store"},
+        )
+
+
 @router.get(
     MATERIAL_PATH + "/archivo",
     response_class=Response,
-    responses={200: {"content": {"application/octet-stream": {"schema": {
-        "type": "string", "format": "binary",
-    }}}}},
+    dependencies=[Depends(require_material_session)],
+    responses={
+        200: {"content": {"application/octet-stream": {"schema": {
+            "type": "string", "format": "binary",
+        }}}},
+        401: material_error("Se requiere una sesión local autorizada"),
+        404: material_error("Ejercicio, adjunto o copia local no disponible"),
+        409: material_error("La copia local no supera la verificación"),
+        500: material_error("Error al leer la copia local"),
+    },
 )
 def descargar_material(
     asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,

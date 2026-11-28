@@ -119,7 +119,7 @@ class MaterialEjercicio(Base):
         CheckConstraint("length(trim(nombre)) > 0", name="ck_material_ejercicio_nombre"),
         CheckConstraint("length(trim(referencia)) > 0", name="ck_material_ejercicio_referencia"),
         CheckConstraint(
-            f"bytes BETWEEN 1 AND {MAX_MATERIAL_BYTES}", name="ck_material_ejercicio_bytes"
+            f"typeof(bytes) = 'integer' AND bytes BETWEEN 1 AND {MAX_MATERIAL_BYTES}", name="ck_material_ejercicio_bytes"
         ),
     )
 
