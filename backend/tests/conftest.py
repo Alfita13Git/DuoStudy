@@ -10,6 +10,7 @@ def isolated_environment(tmp_path, monkeypatch):
     # Even accidental default-path usage cannot access the user's live data.
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local_app_data"))
     monkeypatch.setenv("DUOSTUDY_DB_PATH", str(tmp_path / "datos" / "catalogo.sqlite3"))
+    monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / "materiales"))
 
 
 @pytest.fixture

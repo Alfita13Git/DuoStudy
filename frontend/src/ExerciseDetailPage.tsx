@@ -3,6 +3,7 @@ import { ApiError, getExercise } from './api'
 import type { Exercise } from './api'
 import { AppShell } from './AppShell'
 import { ExerciseAnswerPanel } from './ExerciseAnswerPanel'
+import { ExerciseMaterialPanel } from './ExerciseMaterialPanel'
 import { ExerciseProgressPanel } from './ExerciseProgressPanel'
 import { ExerciseTimerPanel } from './ExerciseTimerPanel'
 import { RouteProblemPage } from './RouteProblemPage'
@@ -68,6 +69,7 @@ export function ExerciseDetailPage({ subjectId, topicId, exerciseId }: DetailPro
           <h2 id="statement-heading">Enunciado</h2>
           <p className="exercise-statement">{exercise.enunciado}</p>
         </section>
+        <ExerciseMaterialPanel subjectId={subjectId} topicId={topicId} exerciseId={exerciseId} />
         <ExerciseProgressPanel subjectId={subjectId} topicId={topicId} exerciseId={exerciseId} />
         <ExerciseTimerPanel subjectId={subjectId} topicId={topicId} exerciseId={exerciseId} />
         <ExerciseAnswerPanel subjectId={subjectId} topicId={topicId} exerciseId={exerciseId} />

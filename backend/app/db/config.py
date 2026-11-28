@@ -17,3 +17,13 @@ def database_path(override: Path | None = None) -> Path:
     if not path.is_absolute():
         raise ValueError("DUOSTUDY_DB_PATH debe ser una ruta absoluta.")
     return path.resolve()
+
+
+def materials_path() -> Path:
+    configured = os.environ.get("DUOSTUDY_MATERIALS_PATH")
+    if configured is None:
+        return Path(__file__).resolve().parents[3] / "data" / "materials"
+    path = Path(configured).expanduser()
+    if not path.is_absolute():
+        raise ValueError("DUOSTUDY_MATERIALS_PATH debe ser una ruta absoluta.")
+    return path.resolve()

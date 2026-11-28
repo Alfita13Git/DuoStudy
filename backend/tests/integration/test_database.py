@@ -1,4 +1,5 @@
 import sqlite3
+from pathlib import Path
 
 import pytest
 from alembic import command
@@ -6,25 +7,30 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
-from app.db.config import database_path
+from app.db.config import database_path, materials_path
 from app.db.connection import make_engine
 from app.db.migrations import migration_config, upgrade_database
 from app.main import create_app
 
 
-def test_empty_migration_and_repeated_upgrade_preserve_data(tmp_path):
+@pytest.mark.parametrize("from_m08", [False, True])
+def test_migration_and_repeated_upgrade_preserve_data(tmp_path, from_m08):
     path = tmp_path / "base vacía" / "catálogo.sqlite3"
     assert not path.exists()
-    assert upgrade_database(path) == path
+    if from_m08:
+        path.parent.mkdir()
+    else:
+        assert upgrade_database(path) == path
     engine = make_engine(path)
     try:
-        assert set(inspect(engine).get_table_names()) == {
-            "usuarios", "asignaturas", "temas", "ejercicios", "respuestas_ejercicio",
-            "sesiones_ejercicio", "progreso_ejercicio", "alembic_version",
-        }
         with engine.begin() as connection:
+            if from_m08:
+                config = migration_config()
+                config.attributes["connection"] = connection
+                command.upgrade(config, "0006_progreso_ejercicio")
+                assert "material_ejercicio" not in inspect(connection).get_table_names()
+            assert connection.exec_driver_sql("PRAGMA foreign_keys").scalar_one() == 1
             assert connection.exec_driver_sql("SELECT id, nombre FROM usuarios").all() == [(1, "Perfil local")]
-            assert connection.exec_driver_sql("SELECT version_num FROM alembic_version").scalar_one() == "0006_progreso_ejercicio"
             connection.exec_driver_sql("INSERT INTO asignaturas (usuario_id, nombre) VALUES (1, 'Persistente')")
             connection.exec_driver_sql("INSERT INTO temas (asignatura_id, nombre) VALUES (1, 'Tema')")
             connection.exec_driver_sql(
@@ -44,6 +50,15 @@ def test_empty_migration_and_repeated_upgrade_preserve_data(tmp_path):
             )
         upgrade_database(path)
         with engine.connect() as connection:
+            assert set(inspect(connection).get_table_names()) == {
+                "usuarios", "asignaturas", "temas", "ejercicios", "respuestas_ejercicio",
+                "sesiones_ejercicio", "progreso_ejercicio", "material_ejercicio", "alembic_version",
+            }
+            assert connection.exec_driver_sql(
+                "SELECT version_num FROM alembic_version"
+            ).scalar_one() == "0007_material_ejercicio"
+            assert connection.exec_driver_sql("SELECT * FROM material_ejercicio").all() == []
+            assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
             assert connection.exec_driver_sql("SELECT id, usuario_id, nombre FROM asignaturas").all() == [(1, 1, "Persistente")]
             assert connection.exec_driver_sql("SELECT count(*) FROM usuarios").scalar_one() == 1
             assert connection.exec_driver_sql("SELECT id, tema_id, titulo, enunciado FROM ejercicios").all() == [
@@ -78,6 +93,8 @@ def test_constraints_and_foreign_keys_on_each_connection(db_path):
                 "INSERT INTO asignaturas (usuario_id, nombre) VALUES (2, 'Huérfana')",
                 "INSERT INTO asignaturas (usuario_id, nombre) VALUES (1, '   ')",
                 "INSERT INTO asignaturas (usuario_id, nombre) VALUES (1, NULL)",
+                "INSERT INTO material_ejercicio (ejercicio_id, clave, nombre, referencia, bytes) "
+                "VALUES (9, '0123456789abcdef0123456789abcdef', 'Archivo', 'Referencia', 1)",
             ]:
                 with pytest.raises(IntegrityError), engine.begin() as connection:
                     connection.exec_driver_sql(sql)
@@ -122,3 +139,16 @@ def test_path_is_explicit_and_stable(tmp_path, monkeypatch):
         monkeypatch.setenv("DUOSTUDY_DB_PATH", value)
         with pytest.raises(ValueError, match="ruta absoluta"):
             database_path()
+
+
+def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
+    assert materials_path() == tmp_path / "materiales"
+    monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
+    expected = Path(__file__).resolve().parents[3] / "data" / "materials"
+    assert materials_path() == expected
+    monkeypatch.chdir(tmp_path)
+    assert materials_path() == expected
+    for value in ["", "   ", "relative"]:
+        monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", value)
+        with pytest.raises(ValueError, match="ruta absoluta"):
+            materials_path()

@@ -39,19 +39,18 @@ const isSubject = (value: unknown): value is Subject => {
   return Number.isInteger(subject.id) && typeof subject.nombre === 'string'
 }
 
-async function request(
+async function fetchCatalog(
   path: string,
   method: 'GET' | 'POST' | 'PUT',
   body?: string,
   signal?: AbortSignal,
   keepalive = false,
-): Promise<unknown> {
+): Promise<Response> {
   const timedSignal = signal
     ? AbortSignal.any([signal, AbortSignal.timeout(12_000)])
     : AbortSignal.timeout(12_000)
-  let response: Response
   try {
-    response = await fetch(`/api/asignaturas${path}`, {
+    return await fetch(`/api/asignaturas${path}`, {
       method, signal: timedSignal, keepalive,
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body,
@@ -60,6 +59,16 @@ async function request(
     if (signal?.aborted) throw error
     throw new ApiError('No podemos conectar con tu espacio de estudio.', 'connection')
   }
+}
+
+async function request(
+  path: string,
+  method: 'GET' | 'POST' | 'PUT',
+  body?: string,
+  signal?: AbortSignal,
+  keepalive = false,
+): Promise<unknown> {
+  const response = await fetchCatalog(path, method, body, signal, keepalive)
   if (response.status === 422) {
     const payload: unknown = await response.json().catch(() => null)
     const message = method === 'PUT' ? 'La respuesta contiene texto no válido.' :
@@ -262,4 +271,70 @@ export async function rateExercise(
 ): Promise<ExerciseProgress> {
   const path = progressPath(subjectId, topicId, exerciseId) + '/autoevaluacion'
   return parseExerciseProgress(await request(path, 'PUT', JSON.stringify({ dominio })))
+}
+
+export type ExerciseMaterial = { nombre: string; referencia: string; bytes: number }
+export const MAX_MATERIAL_BYTES = 10 * 1024 * 1024
+
+function materialPath(subjectId: number, topicId: number, exerciseId: number): string {
+  return `${exercisePath(subjectId, topicId)}/${exerciseId}/material`
+}
+
+function parseMaterial(value: unknown): ExerciseMaterial {
+  if (value && typeof value === 'object') {
+    const material = value as ExerciseMaterial
+    if (typeof material.nombre === 'string' && typeof material.referencia === 'string' &&
+        Number.isSafeInteger(material.bytes) && material.bytes > 0 && material.bytes <= MAX_MATERIAL_BYTES) {
+      return material
+    }
+  }
+  throw new ApiError('No hemos podido leer los datos del adjunto.', 'server')
+}
+
+export async function getExerciseMaterial(
+  subjectId: number, topicId: number, exerciseId: number, signal: AbortSignal,
+): Promise<ExerciseMaterial | null> {
+  const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'GET', undefined, signal)
+  if (!response.ok) throw new ApiError('No hemos podido consultar el material.', 'server')
+  const value: unknown = await response.json()
+  return value === null ? null : parseMaterial(value)
+}
+
+function encodeFile(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => {
+      const data = String(reader.result)
+      resolve(data.slice(data.lastIndexOf(',') + 1))
+    }
+    reader.onerror = reader.onabort = () => reject(new ApiError('No hemos podido leer el archivo seleccionado.', 'field'))
+    reader.readAsDataURL(file)
+  })
+}
+
+export async function attachExerciseMaterial(
+  subjectId: number, topicId: number, exerciseId: number,
+  file: File, reference: string, signal: AbortSignal,
+): Promise<ExerciseMaterial> {
+  const contenido_base64 = await encodeFile(file)
+  const body = JSON.stringify({ nombre: file.name, referencia: reference, contenido_base64 })
+  const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'POST', body, signal)
+  if (response.status === 409) throw new ApiError('El ejercicio ya tiene un adjunto.', 'conflict')
+  if (response.status === 422 || response.status === 413) {
+    const error: { detail?: unknown } | null = await response.json().catch(() => null)
+    const message = typeof error?.detail === 'string' ? error.detail : 'Revisa el archivo y la referencia.'
+    throw new ApiError(message, 'field')
+  }
+  if (!response.ok) throw new ApiError('No hemos podido guardar el material. Vuelve a intentarlo.', 'server')
+  return parseMaterial(await response.json())
+}
+
+export async function getExerciseMaterialFile(
+  subjectId: number, topicId: number, exerciseId: number, signal: AbortSignal,
+): Promise<Blob> {
+  const path = materialPath(subjectId, topicId, exerciseId) + '/archivo'
+  const response = await fetchCatalog(path, 'GET', undefined, signal)
+  if (response.status === 404) throw new ApiError('La copia local del archivo no está disponible.', 'not-found')
+  if (!response.ok) throw new ApiError('No hemos podido descargar la copia local del archivo.', 'server')
+  return response.blob()
 }

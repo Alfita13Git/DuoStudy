@@ -5,7 +5,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.db.config import database_path
+from app.db.config import database_path, materials_path
 from app.db.connection import make_engine
 from app.db.migrations import MIGRATION_HELP, verify_database
 from app.modules.catalog.api import router
@@ -38,11 +38,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         try:
             verify_database(engine)
             app.state.engine = engine
+            app.state.materials_path = materials_path()
             yield
         finally:
             engine.dispose()
 
-    application = FastAPI(title="DuoStudy — Catálogo académico", version="0.8.0", lifespan=lifespan)
+    application = FastAPI(title="DuoStudy — Catálogo académico", version="0.9.0", lifespan=lifespan)
     application.add_exception_handler(RequestValidationError, validation_error_handler)
     application.include_router(router)
     return application

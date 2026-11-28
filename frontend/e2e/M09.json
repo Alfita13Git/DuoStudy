@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "criterios": {
+    "1": {
+      "sha256": "a6abcb4fa7dc6be3ba003a7c7c88564278bed3ee155017e837cf62f3b14063a3",
+      "pasos": [
+        { "accion": "peticion", "ruta": "/api/asignaturas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Álgebra de prueba" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/1/temas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Matrices" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/1/temas/1/ejercicios", "metodo": "POST", "estado": 201, "cuerpo": { "titulo": "Determinar la matriz", "enunciado": "Calcula su rango." } },
+        { "accion": "peticion", "ruta": "/api/asignaturas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Física de prueba" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/2/temas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Cinemática" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/2/temas/2/ejercicios", "metodo": "POST", "estado": 201, "cuerpo": { "titulo": "Calcular la velocidad", "enunciado": "Usa 2 m y 1 s." } },
+        { "accion": "ancho", "px": 390 },
+        { "accion": "navegar", "ruta": "/#asignaturas/1/temas/1/ejercicios/1" },
+        { "accion": "visible", "selector": "#material-file" },
+        { "accion": "subir", "selector": "#material-file", "nombre": "matrices.txt", "contenido": "Ejemplo de matriz 2 × 2." },
+        { "accion": "rellenar", "selector": "#material-reference", "texto": "Guía de matrices, ejercicio 3" },
+        { "accion": "tecla", "selector": "#attach-material", "tecla": "Tab" },
+        { "accion": "tecla", "selector": "#attach-material", "tecla": "Enter" },
+        { "accion": "texto", "selector": "#material-name", "esperado": "matrices.txt" },
+        { "accion": "texto", "selector": "#material-saved-reference", "esperado": "Guía de matrices, ejercicio 3" },
+        { "accion": "visible", "selector": "#download-material" },
+        { "accion": "navegar", "ruta": "/#asignaturas/2/temas/2/ejercicios/2" },
+        { "accion": "texto", "selector": "main h1", "esperado": "Calcular la velocidad" },
+        { "accion": "visible", "selector": "#material-file" },
+        { "accion": "ausente", "selector": "#material-name" },
+        { "accion": "ausente", "selector": "#download-material" }
+      ]
+    },
+    "2": {
+      "sha256": "1d927477771dc1c6e3dd9a6c87cd1271b4e762d61686522846fe76a49d6d8f70",
+      "pasos": [
+        { "accion": "peticion", "ruta": "/api/asignaturas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Geometría de prueba" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/3/temas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Triángulos" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/3/temas/3/ejercicios", "metodo": "POST", "estado": 201, "cuerpo": { "titulo": "Hallar la hipotenusa", "enunciado": "Usa los catetos 3 y 4." } },
+        { "accion": "ancho", "px": 1280 },
+        { "accion": "navegar", "ruta": "/#asignaturas/3/temas/3/ejercicios/3" },
+        { "accion": "visible", "selector": "#material-file" },
+        { "accion": "subir", "selector": "#material-file", "nombre": "triangulo.txt", "contenido": "Catetos de prueba: 3 y 4." },
+        { "accion": "rellenar", "selector": "#material-reference", "texto": "Apunte sintético de Pitágoras" },
+        { "accion": "pulsar", "selector": "#attach-material" },
+        { "accion": "texto", "selector": "#material-name", "esperado": "triangulo.txt" },
+        { "accion": "recargar" },
+        { "accion": "texto", "selector": "#material-name", "esperado": "triangulo.txt" },
+        { "accion": "texto", "selector": "#material-saved-reference", "esperado": "Apunte sintético de Pitágoras" },
+        { "accion": "reiniciarApi" },
+        { "accion": "recargar" },
+        { "accion": "texto", "selector": "#material-name", "esperado": "triangulo.txt" },
+        { "accion": "texto", "selector": "#material-saved-reference", "esperado": "Apunte sintético de Pitágoras" },
+        { "accion": "visible", "selector": "#download-material" }
+      ]
+    },
+    "3": {
+      "sha256": "f16354e0bd19b5451e3a24bd74c6c1dc28f3077ab77fef57fde6d2500712a623",
+      "pasos": [
+        { "accion": "peticion", "ruta": "/api/asignaturas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Estadística de prueba" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/4/temas", "metodo": "POST", "estado": 201, "cuerpo": { "nombre": "Medidas descriptivas" } },
+        { "accion": "peticion", "ruta": "/api/asignaturas/4/temas/4/ejercicios", "metodo": "POST", "estado": 201, "cuerpo": { "titulo": "Hallar la media", "enunciado": "Calcula la media de 2 y 4." } },
+        { "accion": "navegar", "ruta": "/#asignaturas/4/temas/4/ejercicios/4" },
+        { "accion": "visible", "selector": "#material-file" },
+        { "accion": "subir", "selector": "#material-file", "nombre": "vacio.txt", "contenido": "" },
+        { "accion": "rellenar", "selector": "#material-reference", "texto": "Tabla de datos sintéticos" },
+        { "accion": "pulsar", "selector": "#attach-material" },
+        { "accion": "texto", "selector": "#material-error", "esperado": "El archivo está vacío." },
+        { "accion": "visible", "selector": "#material-file[aria-invalid='true']" },
+        { "accion": "valor", "selector": "#material-reference", "esperado": "Tabla de datos sintéticos" },
+        { "accion": "subir", "selector": "#material-file", "nombre": "datos.txt", "contenido": "2, 4" },
+        { "accion": "pulsar", "selector": "#attach-material" },
+        { "accion": "texto", "selector": "#material-name", "esperado": "datos.txt" },
+        { "accion": "texto", "selector": "#material-saved-reference", "esperado": "Tabla de datos sintéticos" }
+      ]
+    }
+  }
+}

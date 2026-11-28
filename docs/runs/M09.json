@@ -1,0 +1,15 @@
+{
+  "fase": 3,
+  "estado": "en curso",
+  "motivo": "Aceptación registrada en la ficha.",
+  "commit": null,
+  "pruebas": "ok",
+  "revision": "pendiente",
+  "revision_forzada": false,
+  "actualizado": "2026-11-28T14:22:55.1532874+01:00",
+  "parada_dura": null,
+  "pendiente_id": null,
+  "reintento": null,
+  "decision_ids": null,
+  "candidato_autonomo": true
+}

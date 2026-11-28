@@ -273,7 +273,14 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .topic-list a.text-button { padding-inline: 0; text-decoration: underline; text-underline-offset: 4px; }
 .exercise-statement-label { margin-top: var(--space-4); }
 .exercise-statement { margin-top: var(--space-4); white-space: break-spaces; overflow-wrap: anywhere; }
-.draft-panel, .confirmed-answer-panel, .session-timer, .exercise-progress { margin-top: var(--space-5); }
+.draft-panel, .confirmed-answer-panel, .session-timer, .exercise-progress, .exercise-material { margin-top: var(--space-5); }
+.exercise-material .form-description:empty { margin: 0; }
+.exercise-material input[type='file'] { height: auto; min-height: var(--control-height); }
+.exercise-material label[for='material-reference'] { margin-top: var(--space-4); }
+.material-details { margin: var(--space-4) 0 var(--space-2); }
+.material-details dt { font-weight: 800; }
+.material-details dd { margin: 0 0 var(--space-2); overflow-wrap: anywhere; }
+.exercise-material [aria-disabled='true'] { cursor: wait; }
 .draft-panel form { margin-top: var(--space-4); }
 .timer-reading { margin-top: var(--space-3); font-size: var(--text-xl); font-weight: 800; font-variant-numeric: tabular-nums; }
 .timer-controls { margin-top: var(--space-3); }

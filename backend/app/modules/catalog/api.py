@@ -1,15 +1,22 @@
 from collections.abc import Iterator
+from contextlib import ExitStack
 from typing import Annotated, Literal
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, field_validator
 from sqlalchemy import literal, select, update
 from sqlalchemy.dialects.sqlite import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, load_only
 
 from app.db.models import (
     LOCAL_USER_ID, MAX_SAFE_INTEGER, Asignatura, DominioEvaluado, Ejercicio,
-    ProgresoEjercicio, RespuestaEjercicio, SesionEjercicio, Tema,
+    MaterialEjercicio, ProgresoEjercicio, RespuestaEjercicio, SesionEjercicio, Tema,
+)
+from app.modules.catalog.materials import (
+    STORAGE_ERROR, MaterialCarga, MaterialPublico, download_material, read_material_upload,
+    store_material,
 )
 
 router = APIRouter(prefix="/asignaturas", tags=["asignaturas"])
@@ -19,6 +26,7 @@ EXERCISE_PATH = EXERCISES_PATH + "/{ejercicio_id}"
 ANSWER_PATH = EXERCISE_PATH + "/respuesta"
 TIMER_PATH = EXERCISE_PATH + "/cronometro"
 PROGRESS_PATH = EXERCISE_PATH + "/progreso"
+MATERIAL_PATH = EXERCISE_PATH + "/material"
 RequiredName = Annotated[str, StringConstraints(strict=True, strip_whitespace=True, min_length=1)]
 
 
@@ -270,6 +278,71 @@ def owned_exercise_ids(asignatura_id: int, tema_id: int, ejercicio_id: int):
             Asignatura.id == asignatura_id, Asignatura.usuario_id == LOCAL_USER_ID,
         )
     )
+
+
+@router.get(MATERIAL_PATH, response_model=MaterialPublico | None)
+def consultar_material(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    response: Response, session: DatabaseSession,
+) -> MaterialEjercicio | None:
+    require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+    response.headers["Cache-Control"] = "no-store"
+    return session.get(MaterialEjercicio, ejercicio_id)
+
+
+@router.post(
+    MATERIAL_PATH,
+    status_code=201,
+    response_model=MaterialPublico,
+    openapi_extra={"requestBody": {
+        "required": True, "content": {"application/json": {"schema": MaterialCarga.model_json_schema()}},
+    }},
+)
+def adjuntar_material(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    request: Request, session: DatabaseSession,
+    upload: Annotated[tuple[str, str, bytes], Depends(read_material_upload)],
+) -> MaterialPublico:
+    name, reference, content = upload
+    material = MaterialPublico(nombre=name, referencia=reference, bytes=len(content))
+    key = uuid4().hex
+    eligible = owned_exercise_ids(asignatura_id, tema_id, ejercicio_id)
+    statement = (
+        insert(MaterialEjercicio)
+        .from_select(
+            ["ejercicio_id", "clave", "nombre", "referencia", "bytes"],
+            eligible.with_only_columns(
+                Ejercicio.id, literal(key), literal(name), literal(reference), literal(material.bytes),
+            ),
+        )
+        .on_conflict_do_nothing(index_elements=[MaterialEjercicio.ejercicio_id])
+        .returning(MaterialEjercicio.ejercicio_id)
+    )
+
+    try:
+        with ExitStack() as cleanup:
+            # SQLite serializa las altas. El registro solo queda visible después de escribir la copia.
+            with session.begin():
+                if session.scalar(statement) is None:
+                    require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+                    raise HTTPException(409, "El ejercicio ya tiene un adjunto.")
+                store_material(request.app.state.materials_path, key, content, cleanup)
+            cleanup.pop_all()
+    except (OSError, SQLAlchemyError) as error:
+        raise HTTPException(500, STORAGE_ERROR) from error
+    return material
+
+
+@router.get(MATERIAL_PATH + "/archivo", response_class=Response)
+def descargar_material(
+    asignatura_id: CatalogId, tema_id: CatalogId, ejercicio_id: CatalogId,
+    request: Request, session: DatabaseSession,
+) -> Response:
+    require_exercise(session, asignatura_id, tema_id, ejercicio_id)
+    material = session.get(MaterialEjercicio, ejercicio_id)
+    if material is None:
+        raise HTTPException(404, "El ejercicio no tiene material adjunto.")
+    return download_material(request.app.state.materials_path, material)
 
 
 def escribir_respuesta(

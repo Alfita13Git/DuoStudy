@@ -5,6 +5,7 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 LOCAL_USER_ID = 1
 MAX_SAFE_INTEGER = 2**53 - 1
+MAX_MATERIAL_BYTES = 10 * 1024 * 1024
 DominioEvaluado = Literal["lo_domino", "aun_no_lo_domino"]
 
 
@@ -106,3 +107,26 @@ class ProgresoEjercicio(Base):
     )
     completado: Mapped[bool] = mapped_column(Boolean, nullable=False)
     autoevaluacion: Mapped[DominioEvaluado | None] = mapped_column(Text)
+
+
+class MaterialEjercicio(Base):
+    __tablename__ = "material_ejercicio"
+    __table_args__ = (
+        CheckConstraint(
+            "length(clave) = 32 AND clave NOT GLOB '*[^0-9a-f]*'",
+            name="ck_material_ejercicio_clave",
+        ),
+        CheckConstraint("length(trim(nombre)) > 0", name="ck_material_ejercicio_nombre"),
+        CheckConstraint("length(trim(referencia)) > 0", name="ck_material_ejercicio_referencia"),
+        CheckConstraint(
+            f"bytes BETWEEN 1 AND {MAX_MATERIAL_BYTES}", name="ck_material_ejercicio_bytes"
+        ),
+    )
+
+    ejercicio_id: Mapped[int] = mapped_column(
+        ForeignKey("ejercicios.id"), primary_key=True, autoincrement=False
+    )
+    clave: Mapped[str] = mapped_column(Text, nullable=False, unique=True)
+    nombre: Mapped[str] = mapped_column(Text, nullable=False)
+    referencia: Mapped[str] = mapped_column(Text, nullable=False)
+    bytes: Mapped[int] = mapped_column(Integer, nullable=False)

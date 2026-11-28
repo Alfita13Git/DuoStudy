@@ -1,4 +1,5 @@
 from contextlib import contextmanager
+from base64 import b64encode
 import json
 import os
 from pathlib import Path
@@ -68,6 +69,7 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
     assert migration.returncode == 0, migration.stdout + migration.stderr
     answer_a = "  Solución A\r\n"
     answer_b = "\tSolución B\n  "
+    material_bytes = b"%PDF-sintetico\r\n\x00\xff\n"
     with running_server(tmp_path, "primero", environment) as (client, url, first_pid):
         assert client.get(url).json() == []
         response = client.post(url, json={"nombre": "Álgebra"})
@@ -121,8 +123,20 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
         completed = client.put(f"{progress_url}/completado")
         assert completed.status_code == 200
         assert completed.json() == {**first_rating.json(), "completado": True}
+        material_url = exercise_url + "/material"
+        material = client.post(material_url, json={
+            "nombre": "Referencia técnica.pdf",
+            "referencia": "Sección 2 · Ejemplo sintético",
+            "contenido_base64": b64encode(material_bytes).decode("ascii"),
+        })
+        assert material.status_code == 201
+        assert client.get(material_url).json() == material.json()
+        download = client.get(material_url + "/archivo")
+        assert download.status_code == 200
+        assert download.content == material_bytes
         assert client.get(answer_url).json() == recovered_draft.json()
         assert client.get(timer_url).json() == initial_time.json()
+        assert client.get(progress_url).json() == completed.json()
 
         paper_path = (
             f"/{second_subject['id']}/temas/{second_topic.json()['id']}"
@@ -159,6 +173,12 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
         answer_path = exercise_path + "/respuesta"
         timer_path = exercise_path + "/cronometro"
         progress_path = exercise_path + "/progreso"
+        material_path = exercise_path + "/material"
+        assert client.get(url + material_path).json() == material.json()
+        download = client.get(url + material_path + "/archivo")
+        assert download.status_code == 200
+        assert download.content == material_bytes
+        assert client.get(f"{url}{paper_path}/material").json() is None
         assert client.get(url + progress_path).json() == completed.json()
         assert client.get(f"{url}{paper_path}/progreso").json() == paper.json()
         assert client.get(url + answer_path).json() == recovered_draft.json()
@@ -203,4 +223,5 @@ def test_http_persistence_between_two_distinct_processes(tmp_path, record_proper
           f"temas separados {first_topic.json()!r}, {second_topic.json()!r}; "
           "ejercicios separados con enunciados íntegros y respuesta A/borrador B, "
           "después respuesta B confirmada con cronómetro aislado de 2300 a 4700 ms; "
-          "completado y autoevaluación conservados, con otro ejercicio completado sin respuesta ni valoración")
+          "completado y autoevaluación conservados, con otro ejercicio completado sin respuesta ni valoración; "
+          f"metadatos y {len(material_bytes)} bytes idénticos del adjunto tras reiniciar")
