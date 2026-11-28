@@ -11,10 +11,12 @@ import { createDecisionResponses, readInbox } from './inbox.mjs';
 import { executorLocked, jobFiles, jobState, readJobJson, startJob } from './jobs.mjs';
 import { createQuotaReader, quotaLimits } from './quota.mjs';
 import { ensureCodexDesktop } from './codex-desktop.mjs';
+import { createPreview, previewPage } from './preview.mjs';
 import { bookmarkHost, bookmarkOrigin, bookmarkPort, checkout, here, host, hostname, logDir, origin, port,
   root, windowsPowerShell } from './runtime.mjs';
 
 const getModelCatalog = createModelCatalog(root);
+const openPreview = createPreview(root, logDir, checkout);
 const dynamicQuota = createQuotaReader(root);
 const legacyQuota = createQuotaReader(root, 'codex');
 const quotaWaiting = new Set(['espera_5h', 'cuota_no_verificable']);
@@ -28,10 +30,10 @@ let actionBusy = false;
 let continuePending;
 const decisionResponses = createDecisionResponses(root, logDir, batchActive);
 
-function send(response, status, body, type = 'application/json; charset=utf-8') {
+function send(response, status, body, type = 'application/json; charset=utf-8', headers = {}) {
   response.writeHead(status, {
     'Content-Type': type, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff',
-    'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+    'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', ...headers,
   });
   response.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
@@ -380,6 +382,22 @@ async function handleRequest(request, response) {
   try {
     if (request.method === 'GET' && path === '/health') {
       return send(response, 200, { application: 'DuoStudy', checkout });
+    }
+    if (request.method === 'GET' && path === '/app') {
+      const site = headers['sec-fetch-site']?.[0];
+      const activated = headers['sec-fetch-user']?.[0] === '?1';
+      if (headers['sec-fetch-mode']?.[0] !== 'navigate' || (site !== 'same-origin' && !(site === 'none' && activated))) {
+        return send(response, 403, { message: 'Abre la vista previa desde el panel de DuoStudy.' });
+      }
+      const nonce = randomBytes(16).toString('base64');
+      const policy = "default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce +
+        "'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
+      return send(response, 200, previewPage(token, nonce), 'text/html; charset=utf-8', { 'Content-Security-Policy': policy });
+    }
+    if (request.method === 'POST' && action === 'preview') {
+      if (!authenticate(request)) return send(response, 403, { message: 'Token inválido.' });
+      exactFields(await readJSON(request), []);
+      return send(response, 200, { url: await openPreview() });
     }
     if (request.method === 'GET' && (path === '/' || path === '/roadmap.html' || path === '/docs/roadmap.html')) {
       return send(response, 200, path === '/' ? getHTML(panelOrigin) : getRoadmapHTML(), 'text/html; charset=utf-8');

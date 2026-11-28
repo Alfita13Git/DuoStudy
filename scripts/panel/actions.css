@@ -291,6 +291,12 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
   font-weight: 850;
   text-align: center;
 }
+#duostudy-actions a.local-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
 #duostudy-actions .local-primary { background: var(--local-solid); color: white; border-color: var(--local-solid); }
 #duostudy-actions .local-button:not(:disabled):hover { background: var(--local-soft); }
 #duostudy-actions .local-primary:not(:disabled):hover { background: #194926; }
