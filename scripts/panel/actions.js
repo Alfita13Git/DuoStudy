@@ -333,15 +333,18 @@
     showText('current-context', summary(module));
     showText('current-activity', running ? execution?.message : '');
     const tracking = Boolean(module && phase);
-    get('module-progress').hidden = !tracking;
-    if (tracking) {
-      const completed = Math.max(0, phase - 1);
-      const paused = quotaWaiting || waiting || weeklyLimit;
-      const working = running && !paused && job?.status !== 'arrancando';
-      setMeter('module-meter', phases.length, completed);
-      setText(get('module-progress-label'), completed + ' de ' + phases.length + ' fases completadas · ' +
-        (paused ? 'En espera' : working ? 'En ejecución' : needsAttention || startError ? 'Detenida' : 'Punto guardado'));
+    const percent = tracking && execution?.moduleId === module.id && Number.isInteger(execution.percent)
+      ? execution.percent : tracking ? (phase - 1) * 20 : null;
+    get('execution-progress').hidden = percent === null;
+    if (percent !== null) {
+      setMeter('execution-meter', 100, percent);
+      setText(get('execution-percent'), module.id + ' · ' + percent + ' % por hitos');
     }
+    const work = (execution?.moduleId === module?.id ? execution?.events : null) || [];
+    const latestWork = work.length ? work : (execution?.message && activity ? [{ message: execution.message, at: activity }] : []);
+    get('work-log').hidden = !latestWork.length;
+    replaceRows('work-events', latestWork, event => node('li', 'local-note',
+      [dateTime(event.at, activityDateFormatter), event.message].filter(Boolean).join(' · ')));
     showText('codex', job?.desktop?.message);
     get('current-note').hidden = !(reason || nextStep || showInbox);
     showText('current-reason', reason);

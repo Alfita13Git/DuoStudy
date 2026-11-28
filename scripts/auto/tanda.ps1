@@ -193,6 +193,22 @@ function Assert-Decisions {
     }
 }
 
+function Write-PanelProgress([string]$Message, [int]$Percent = -1) {
+    if (!$panelPath -or !$id -or !$run.fase) { return }
+    try {
+        if ($script:panelProgress.moduleId -cne $id -or $script:panelProgress.phase -ne $run.fase) {
+            $script:panelProgress = @{ moduleId = $id; phase = $run.fase; events = @() }
+        }
+        if ($script:panelProgress.events.Count -and $script:panelProgress.events[-1].message -ceq $Message) { return }
+        $script:panelProgress.events = @((@($script:panelProgress.events) + @{
+            at = [DateTimeOffset]::Now.ToString('o'); message = $Message; percent = $Percent
+        }) | Select-Object -Last 12)
+        Write-Text "$panelPath.progreso.json" ($script:panelProgress | ConvertTo-Json -Depth 4 -Compress)
+    } catch {
+        # La telemetría del panel no debe interrumpir la tanda.
+    }
+}
+
 function Save-Run($State, $Reason, [switch]$Remember) {
     $stillParked = !$Remember -and $State -ceq 'parado' -and (Test-TandaParkedRun)
     if ($Remember) {
@@ -208,6 +224,7 @@ function Save-Run($State, $Reason, [switch]$Remember) {
     if ($journal -and !$stillParked) { Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl) }
     Write-Text $runPath (($run | ConvertTo-Json) + $nl)
     if ($stillParked) { Remember-ManagedRun }
+    if ($State -ceq 'en curso') { Write-PanelProgress $Reason }
 }
 
 function Assert-Resume {
@@ -386,6 +403,10 @@ function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, 
 
 function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
     Assert-PanelRunning
+    $description = if ($Suffix -eq '-correccion') { 'Codex está corrigiendo los hallazgos de revisión.' }
+        elseif ($Phase -eq 5) { 'Codex está preparando el informe de cierre.' }
+        else { 'Sesión de Codex iniciada para esta fase.' }
+    Write-PanelProgress $description
     $name = "$id-f$Phase$Suffix"
     $outputFile = Join-Path $logs "$name.md"
     $trace = Join-Path $logs "$name.log"
@@ -429,6 +450,14 @@ function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffi
     }
     if ($hasProposal) { return '' }
     if (!(Test-Path -LiteralPath $outputFile -PathType Leaf)) { throw "Codex no produjo $outputFile." }
+    $milestone = switch ($Phase) {
+        1 { 12 }
+        2 { 30 }
+        3 { 50 }
+        5 { if ($Suffix -eq '-correccion') { 84 } else { 96 } }
+        default { -1 }
+    }
+    Write-PanelProgress 'Codex entregó el resultado. Comprobando los cambios.' $milestone
     return [IO.File]::ReadAllText($outputFile).Trim()
 }
 
@@ -448,6 +477,7 @@ function Get-PhasePrompt($Phase, $Extra = '') {
 }
 
 function Test-Product($Phase, $Suffix = '') {
+    Write-PanelProgress 'Ejecutando las pruebas del proyecto.'
     Assert-PanelRunning
     $before = @(Get-Snapshot)
     $controls = (Get-ControlSnapshot) -join $nl

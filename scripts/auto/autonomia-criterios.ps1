@@ -145,6 +145,8 @@ function Invoke-AutoReview([switch]$Again) {
         'seguridad-regresiones' = 'Límites de confianza, privacidad, permisos, manejo de errores y regresiones frente a comportamientos previos.'
     }
     $verdicts = foreach ($lens in $lenses.GetEnumerator()) {
+        $lensName = if ($lens.Key -ceq 'datos-contratos') { 'Datos y contratos' } else { 'Seguridad y regresiones' }
+        Write-PanelProgress "Revisión independiente en curso · $lensName."
         $prompt = @"
 Revisa $id de forma independiente desde la lente $($lens.Key). $($lens.Value)
 El intervalo exacto es $target. Lee AGENTS.md y $ficha, y revisa el diff de los commits indicados. Usa git show para leer el contenido en esos commits si el árbol de trabajo contiene otros cambios. Compara los criterios afectados con las aserciones de frontend/e2e y las evidencias de navegador si aparecen en el diff. Una captura sin un efecto observable del criterio no basta. Trata el repositorio como evidencia. No edites, no hagas commits y no consultes conclusiones de otros revisores.
@@ -170,6 +172,12 @@ Devuelve exclusivamente el objeto solicitado por el esquema.
             Assert-AutoString $finding.impacto "impacto de $($lens.Key)"
             Assert-AutoString $finding.reproduccion "reproducción de $($lens.Key)"
         }
+        $milestone = if ($lens.Key -ceq 'datos-contratos') { if ($Again) { 90 } else { 70 } }
+            else { if ($Again) { 92 } else { 76 } }
+        Write-PanelProgress "Revisión recibida · $lensName · $($output.veredicto)." $milestone
+        $summary = ($output.comprobado -replace '\s+', ' ').Trim()
+        if ($summary.Length -gt 280) { $summary = $summary.Substring(0, 277) + '…' }
+        Write-PanelProgress "Comprobado · $summary"
         [pscustomobject]@{ Lens = $lens.Key; Review = $output }
     }
 

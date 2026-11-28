@@ -103,6 +103,9 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 #duostudy-actions .local-status-copy p { font-size: .91rem; overflow-wrap: anywhere; font-weight: 750; }
 #duostudy-actions .local-status-main { flex: 1 1 260px; min-width: 0; }
 #duostudy-actions #local-last-activity { margin-top: 3px; }
+#duostudy-actions #local-execution-progress { margin-top: 6px; }
+#duostudy-actions #local-execution-meter { width: min(22rem, 100%); }
+#duostudy-actions #local-work-log ol { margin: 6px 0 0; padding-inline-start: 1.3rem; }
 #duostudy-actions .local-status-actions, #duostudy-actions .local-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 
 #duostudy-actions .local-execution { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: var(--local-space); align-items: start; }

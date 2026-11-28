@@ -22,6 +22,10 @@
         <p id="local-next">Leyendo la tanda…</p>
       </div>
       <p id="local-last-activity" class="local-note" hidden>Última actividad <time id="local-activity-time"></time></p>
+      <div id="local-execution-progress" hidden>
+        <p id="local-execution-percent" class="local-note"></p>
+        <progress id="local-execution-meter" class="local-meter" aria-labelledby="local-execution-percent" max="100"></progress>
+      </div>
     </div>
     <div class="local-status-actions">
       <button type="button" id="local-start" class="local-button local-primary" disabled>Continuar</button>
@@ -43,10 +47,10 @@
         </div>
         <p id="local-current-context" class="local-context" hidden></p>
         <p id="local-current-activity" class="local-note local-activity" hidden></p>
-        <div id="local-module-progress" class="local-activity" hidden>
-          <p id="local-module-progress-label" class="local-note"></p>
-          <progress id="local-module-meter" class="local-meter" aria-labelledby="local-module-progress-label"></progress>
-        </div>
+        <section id="local-work-log" class="local-activity" aria-label="Actividad de la tanda" hidden>
+          <h3>Actividad de la tanda</h3>
+          <ol id="local-work-events"></ol>
+        </section>
         <ol id="local-phases" class="local-phases" aria-label="Fases del módulo"></ol>
         <div id="local-current-note" class="local-current-note" hidden>
           <p id="local-current-reason" hidden></p>

@@ -212,13 +212,38 @@ function executionState(job, locked, plan, quota, runs) {
   const waiting = quota.active && quotaWaiting.has(quota.status);
   const starting = job?.status === 'arrancando' && !locked;
   const moduleId = (waiting && !starting ? quota.moduleId : null) ??
-    (starting ? null : plan?.activeModule) ?? job?.id ?? null;
+    (starting ? null : plan?.activeModule || null) ?? job?.id ?? null;
   const run = runs[moduleId];
+  const phase = (waiting && !starting ? quota.phase : null) ?? run?.fase ?? null;
+  const journal = /^M\d{2}$/u.test(moduleId ?? '') ? readControl(moduleId + '-estado.json') : null;
+  const trace = job?.uuid ? readControl('panel-' + job.uuid + '.progreso.json') : null;
+  const events = trace?.moduleId === moduleId && trace?.phase === phase && Array.isArray(trace.events)
+    ? trace.events : [];
+  const phaseStart = Number.isInteger(phase) ? (phase - 1) * 20 : null;
+  let percent = run?.estado === 'hecho' ? 100 : phaseStart;
+  if (percent !== null && percent !== 100) {
+    if (phase === 2 && journal?.phase2 > 0) percent = 32;
+    if (phase === 3 && journal?.subject) percent = 54;
+    if (phase === 4 && journal?.initialReview) percent = 76;
+    if (phase === 5) {
+      if (journal?.correction === 'preparada') percent = 84;
+      if (journal?.correction === 'probada') percent = 88;
+      if (journal?.correction === 'con hallazgos') percent = 92;
+      if (journal?.verified) percent = 94;
+      if (journal?.closing) percent = 98;
+    }
+    for (const event of events) {
+      if (Number.isInteger(event.percent) && event.percent >= phaseStart && event.percent < phaseStart + 20) {
+        percent = Math.max(percent, event.percent);
+      }
+    }
+  }
   const activity = Math.max(Date.parse(job?.lastActivityAt) || 0, Date.parse(run?.actualizado) || 0,
     waiting ? Date.parse(quota.checkedAt) || 0 : 0);
+  const activityEvents = events.length ? events : run?.motivo ? [{ at: run.actualizado, message: run.motivo }] : [];
   return {
     moduleId,
-    phase: (waiting && !starting ? quota.phase : null) ?? run?.fase ?? null,
+    phase, percent, events: activityEvents,
     lastActivityAt: activity ? new Date(activity).toISOString() : null,
     message: (locked || job?.active) && !waiting ? run?.motivo ?? null : null,
   };
@@ -282,8 +307,11 @@ function continueBatch(data) {
     args.push('-HastaFase', String(data.hastaFase));
   }
   continuePending = (async () => {
-    const waiting = requestQuotaResume(jobState(logDir), readControl('cuota.json'));
+    const executing = executorLocked(logDir);
+    const current = jobState(logDir, executing);
+    const waiting = requestQuotaResume(current, readControl('cuota.json'));
     if (waiting) return waiting;
+    if (executing || current?.active) return 'La tanda ya está activa. Consulta la actividad en Ejecución.';
     let opened = false;
     try {
       await ensureCodexDesktop(root);
