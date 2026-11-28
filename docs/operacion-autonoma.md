@@ -22,7 +22,7 @@ Abre [Abrir panel.cmd](../Abrir%20panel.cmd) desde la carpeta de DuoStudy. La pr
 
 ## Cuota de Codex
 
-Los porcentajes indican cuota restante de la cuenta utilizada por la CLI. Con un 10 % o menos en la ventana de cinco horas, la tanda guarda el punto de control y espera hasta verificar que vuelve al 100 %. Si la cuota no se puede verificar, conserva el punto y consulta periódicamente antes de continuar. Con un 5 % o menos de cuota semanal, termina el ciclo automático. Tras recuperar cuota semanal, pulsa **Continuar**.
+Los porcentajes indican cuota restante de la cuenta utilizada por la CLI. Con un 3 % o menos en la ventana de cinco horas, la tanda guarda el módulo, la fase, las pruebas, la revisión, los cambios y el siguiente paso. Reanuda al verificar el 100 % de esa ventana y más del 1 % semanal. Durante la espera, **Continuar** pide una nueva lectura de cuota. Con un 1 % o menos de cuota semanal, la tanda guarda el mismo punto de control y termina el ciclo automático. Cuando quede más del 1 % semanal, pulsa **Continuar** para recuperar las opciones y el paso guardados. El límite semanal tiene prioridad. Si la cuota no se puede verificar, el ejecutor conserva el punto de control y vuelve a consultar antes de lanzar IA.
 
 Los fallos transitorios de transporte siguen teniendo reintentos con esperas de 15, 30, 45, 60, 90 y 120 minutos. Los fallos de cuenta, modelo o sandbox se revisan con el mensaje y el registro de la fase.
 

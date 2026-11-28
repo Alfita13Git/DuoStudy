@@ -46,5 +46,6 @@ try {
     atomicWrite(files.result, JSON.stringify(result));
   }
   rmSync(files.stop, { force: true });
+  rmSync(files.quotaCheck, { force: true });
   rmSync(files.note, { force: true });
 }

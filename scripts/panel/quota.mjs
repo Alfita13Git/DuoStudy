@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { resolveCodexExecutable } from './models.mjs';
 
 const requestTimeoutMs = 8_000;
+export const quotaLimits = JSON.parse(readFileSync(new URL('../auto/limites-cuota.json', import.meta.url), 'utf8'));
 
 function unknown(reason, now = new Date()) {
   return {

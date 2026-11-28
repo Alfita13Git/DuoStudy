@@ -7,6 +7,7 @@ param(
     [switch]$ResolverParada,
     [switch]$ContinuarTanda,
     [switch]$RecuperarCiclo,
+    [switch]$ReanudarCuota,
     [ValidatePattern('^M[0-9]{2}$')][string]$Aceptar,
     [ValidatePattern('^M[0-9]{2}$')][string]$Fallo
 )
@@ -1076,14 +1077,15 @@ try {
     }
     $tanda = Get-Content -Raw -LiteralPath 'docs/tanda.md'
     $configDigest = Get-PlanAuthorizationDigest
-    if ($RecuperarCiclo) {
-        if ($Simulacro -or $Modulo -or $Aceptar -or $ResolverParada -or $ContinuarTanda -or $Fallo) {
+    if ($RecuperarCiclo -or $ReanudarCuota) {
+        if (($RecuperarCiclo -and $ReanudarCuota) -or $Simulacro -or $Modulo -or $Aceptar -or $ResolverParada -or
+            $ContinuarTanda -or $Fallo -or $PSBoundParameters.ContainsKey('HastaFase')) {
             throw 'La recuperación usa la autorización registrada del ciclo anterior.'
         }
         $previous = Read-QuotaState
-        if (!$previous.active -or $previous.status -notin @('espera_5h', 'cuota_no_verificable') -or !$previous.resume) {
+        if (!(Test-QuotaResume $previous $ReanudarCuota)) {
             $batch.result = 'pausa solicitada'
-            $batch.message = 'No hay una espera de cuota que se pueda recuperar.'
+            $batch.message = 'No hay un punto de control de cuota que se pueda recuperar.'
             return
         }
         $quota = $previous
@@ -1201,7 +1203,7 @@ try {
 
     $savedQuota = if (!$Simulacro) { Read-QuotaState }
     if (!$Simulacro -and !$Fallo) {
-        $cycleId = if (($RecuperarCiclo -or $savedQuota.status -eq 'limite_semanal') -and
+        $cycleId = if (($RecuperarCiclo -or $ReanudarCuota) -and
             $savedQuota.resume.configDigest -ceq $configDigest -and $savedQuota.resume.cycleId -cmatch '^[a-f0-9]{12}$') {
             $savedQuota.resume.cycleId
         } else { $batch.id }

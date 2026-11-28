@@ -9,7 +9,7 @@ import { isReviewStop, prepareReview, reviewTargets, saveReview } from './review
 import { createModelCatalog } from './models.mjs';
 import { createDecisionResponses, readInbox } from './inbox.mjs';
 import { executorLocked, jobFiles, jobState, readJobJson, startJob } from './jobs.mjs';
-import { createQuotaReader } from './quota.mjs';
+import { createQuotaReader, quotaLimits } from './quota.mjs';
 import { ensureCodexDesktop } from './codex-desktop.mjs';
 import { checkout, here, host, hostname, logDir, origin, port, root } from './runtime.mjs';
 
@@ -137,9 +137,12 @@ function authorizationDigest() {
   }).join('-');
 }
 
-function recoverableQuota(saved) {
+function recoverableQuota(saved, manual = false) {
   const resume = saved?.resume;
-  if (saved?.active !== true || !quotaWaiting.has(saved.status) || !resume ||
+  const waiting = quotaWaiting.has(saved?.status);
+  const canResume = saved?.active === true && waiting ||
+    manual && saved?.active === false && (waiting || saved.status === 'limite_semanal');
+  if (!canResume || !saved.checkpoint?.nextStep || !resume ||
       !Number.isInteger(resume.hastaFase) || resume.hastaFase < 1 || resume.hastaFase > 5 ||
       typeof resume.resolverParada !== 'boolean' || typeof resume.continuarTanda !== 'boolean' ||
       ![resume.modulo, resume.aceptar].every(id => id == null || id === '' || /^M\d{2}$/u.test(id))) return false;
@@ -151,7 +154,8 @@ function panelQuota(quota) {
   const checkpoint = quota.checkpoint && {
     nextStep: quota.checkpoint.nextStep, tests: quota.checkpoint.tests, review: quota.checkpoint.review,
   };
-  return { status, active, fiveHour, weekly, reason, checkedAt, nextCheck, moduleId, phase, checkpoint };
+  return { status, active, fiveHour, weekly, reason, checkedAt, nextCheck, moduleId, phase, checkpoint,
+    limits: quotaLimits };
 }
 
 async function quotaState(saved, running) {
@@ -162,10 +166,11 @@ async function quotaState(saved, running) {
   );
   const observed = await (profilesInUse ? dynamicQuota : legacyQuota)();
   const { fiveHour, weekly, checkedAt, verified } = observed;
-  const waitsForFull = (saved?.requireFull === true && fiveHour?.remaining < 100) || fiveHour?.remaining <= 10;
-  const status = weekly?.remaining != null && weekly.remaining <= 5 ? 'limite_semanal' :
+  const waitsForFull = fiveHour?.remaining != null &&
+    ((saved?.requireFull === true && fiveHour.remaining < 100) || fiveHour.remaining <= quotaLimits.fiveHour);
+  const status = weekly?.remaining != null && weekly.remaining <= quotaLimits.weekly ? 'limite_semanal' :
     !verified ? 'cuota_no_verificable' : waitsForFull ? 'espera_5h' : 'lista';
-  const reason = status === 'limite_semanal' ? 'Queda un 5 % semanal o menos.' :
+  const reason = status === 'limite_semanal' ? 'Queda un ' + quotaLimits.weekly + ' % semanal o menos.' :
     status === 'espera_5h' ? 'La ventana de 5 h debe llegar al 100 % restante antes de continuar.' : observed.reason;
   const interrupted = saved?.active === true && quotaWaiting.has(saved.status);
   return panelQuota({
@@ -278,13 +283,18 @@ function continueBatch(data) {
       if (!executorLocked(logDir) && !jobState(logDir)?.active) throw new PanelError(error.message);
     }
     const locked = executorLocked(logDir);
-    if (locked || jobState(logDir, locked)?.active) {
+    const job = jobState(logDir, locked);
+    const saved = readControl('cuota.json');
+    if (locked || job?.active) {
+      if (job?.active && !job.stopping && saved?.active === true && quotaWaiting.has(saved.status)) {
+        atomicWrite(jobFiles(logDir, job.uuid).quotaCheck, 'Nueva consulta solicitada desde el panel.');
+        return 'El ejecutor volverá a consultar la cuota conservando la misma tanda.';
+      }
       return opened ? 'La tanda ya está activa. Se conserva la ejecución en curso.' :
         'La tanda sigue activa. Consulta el aviso de apertura de Codex.';
     }
     if (!args.length) {
-      const saved = readControl('cuota.json');
-      if (recoverableQuota(saved)) return startJob(root, logDir, ['-RecuperarCiclo'], saved.moduleId ?? null);
+      if (recoverableQuota(saved, true)) return startJob(root, logDir, ['-ReanudarCuota'], saved.moduleId ?? null);
     }
     return startJob(root, logDir, args, data.id);
   })().finally(() => { continuePending = undefined; });

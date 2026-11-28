@@ -14,6 +14,7 @@ export function jobFiles(logDir, uuid) {
   const stem = join(logDir, 'panel-' + uuid);
   return {
     activity: stem + '.actividad',
+    quotaCheck: stem + '.revisar-cuota',
     stop: stem + '.stop',
     note: stem + '.fallo.txt',
     output: stem + '.salida.log',

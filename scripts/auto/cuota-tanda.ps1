@@ -1,5 +1,7 @@
 # Política de cuota de la tanda. Las lecturas son porcentajes restantes.
 
+$quotaLimits = Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'limites-cuota.json') | ConvertFrom-Json
+
 function Test-QuotaPercentage($Value) {
     ($Value -is [int] -or $Value -is [long] -or $Value -is [double] -or $Value -is [decimal]) -and
         $Value -ge 0 -and $Value -le 100
@@ -10,9 +12,9 @@ function Get-QuotaStatus($Reading, [bool]$RequireFull) {
     $week = $Reading.weekly.remaining
     $fiveKnown = Test-QuotaPercentage $five
     $weekKnown = Test-QuotaPercentage $week
-    if ($fiveKnown -and $five -le 10) { $RequireFull = $true }
-    if ($weekKnown -and $week -le 5) {
-        return @{ status = 'limite_semanal'; requireFull = $RequireFull; reason = 'Queda un 5 % semanal o menos. El ciclo automático ha terminado.' }
+    if ($fiveKnown -and $five -le $quotaLimits.fiveHour) { $RequireFull = $true }
+    if ($weekKnown -and $week -le $quotaLimits.weekly) {
+        return @{ status = 'limite_semanal'; requireFull = $RequireFull; reason = "Queda un $($quotaLimits.weekly) % semanal o menos. El ciclo automático ha terminado." }
     }
     if ($Reading.verified -isnot [bool] -or !$Reading.verified -or !$fiveKnown -or !$weekKnown) {
         $detail = if ($Reading.reason) { ' ' + $Reading.reason }
@@ -33,11 +35,24 @@ function Write-QuotaState {
     Write-Text $quotaPath (($quota | ConvertTo-Json -Depth 8) + $nl)
 }
 
+function Test-QuotaResume($State, [bool]$Manual) {
+    if (!$State.resume -or !$State.checkpoint.nextStep) { return $false }
+    $waiting = $State.status -cin @('espera_5h', 'cuota_no_verificable')
+    return ($State.active -eq $true -and $waiting) -or
+        ($Manual -and $State.active -eq $false -and ($waiting -or $State.status -ceq 'limite_semanal'))
+}
+
 function Initialize-QuotaCycle($ResumeArguments) {
     $previous = Read-QuotaState
     $quota.Clear()
+    if ($previous.resume.cycleId -and $previous.resume.cycleId -ceq $ResumeArguments.cycleId -and $previous.checkpoint) {
+        foreach ($key in @('status', 'reason', 'moduleId', 'phase', 'checkpoint', 'fiveHour', 'weekly', 'checkedAt', 'nextCheck')) {
+            $quota[$key] = $previous[$key]
+        }
+    } else {
+        $quota.status = 'lista'
+    }
     $quota.requireFull = $previous.requireFull -eq $true
-    $quota.status = 'lista'
     $quota.active = $true
     $quota.resume = $ResumeArguments
 }
@@ -73,6 +88,10 @@ function Get-QuotaNextCheck($Reading, $Status, [DateTimeOffset]$Now) {
 function Wait-QuotaClock([DateTimeOffset]$Until) {
     while (($remaining = ($Until - [DateTimeOffset]::Now).TotalSeconds) -gt 0) {
         Assert-PanelRunning
+        if ($panelPath -and (Test-Path -LiteralPath "$panelPath.revisar-cuota" -PathType Leaf)) {
+            [IO.File]::Delete("$panelPath.revisar-cuota")
+            return
+        }
         Start-Sleep -Seconds ([Math]::Min(2, $remaining))
     }
 }

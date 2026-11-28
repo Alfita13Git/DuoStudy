@@ -240,8 +240,9 @@
     const quota = state.quota || {};
     const running = isRunning();
     const waiting = running ? run?.reintento : null;
-    const quotaWaiting = autoWaiting();
+    const quotaWaiting = autoWaiting() || (!running && Boolean(module) && quota.status === 'espera_5h');
     const weeklyLimit = Boolean(module) && !running && quota.status === 'limite_semanal';
+    const weeklyMinimum = quota.limits?.weekly ?? 1;
     const startError = !running && job?.status === 'error_arranque';
     const stopped = !running && run?.estado === 'parado' && Boolean(run.parada_dura) &&
       !state.resumableDecisions?.includes(module?.id);
@@ -265,11 +266,13 @@
       nextStep = job.nextStep || 'Corrige el problema indicado y pulsa Continuar para volver a intentarlo.';
     } else if (quotaWaiting) {
       setPill(quota.status === 'espera_5h' ? 'Esperando cuota' : 'Cuota no verificable', 'paused');
-      const nextRead = dateTime(quota.nextCheck);
+      const nextRead = running ? dateTime(quota.nextCheck) : '';
       setText(get('next'), label + (nextRead ? ' · Próxima lectura ' + nextRead : ''));
       reason = quota.reason;
       nextStep = quota.status === 'espera_5h'
-        ? 'El ejecutor reanudará la tanda cuando confirme el 100 % de la ventana de 5 h y más del 5 % semanal.'
+        ? (running ? 'La tanda se reanudará al confirmar el 100 % de la ventana de 5 h y más del ' +
+            weeklyMinimum + ' % semanal. Pulsa Continuar para consultar ahora.'
+          : 'Pulsa Continuar para retomar el punto guardado. El ejecutor esperará hasta verificar el 100 % de la ventana de 5 h.')
         : 'El ejecutor volverá a consultar la cuota antes de continuar.';
     } else if (waiting) {
       setPill('En espera', 'paused');
@@ -286,7 +289,7 @@
       setPill('Límite semanal', 'paused');
       setText(get('next'), label + (job ? ' · Tanda detenida' : ' · Tanda en espera'));
       reason = quota.reason;
-      nextStep = 'Pulsa Continuar cuando quede más del 5 % semanal.';
+      nextStep = 'Pulsa Continuar cuando quede más del ' + weeklyMinimum + ' % semanal.';
     } else if (needsAttention) {
       setPill(dependencyBlocked ? 'Espera dependencias' : decisionBlocked ? 'Decisión pendiente' : 'Detenida', 'paused');
       setText(get('next'), label + ' · Requiere tu intervención');
