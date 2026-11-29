@@ -1,5 +1,7 @@
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from sqlite3 import connect
 from threading import Barrier, Event
 from urllib.parse import quote
 
@@ -10,6 +12,7 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app.db import config
 from app.db.config import materials_path
 from app.db.migrations import migration_config
 from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
@@ -398,3 +401,47 @@ def test_download_preserves_verified_copy_in_previous_location(
     assert download.content == original
     assert stored.read_bytes() == original
     assert not client.app.state.materials_path.exists()
+
+
+@pytest.mark.parametrize("altered", [False, True])
+def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
+    client, exercise_material_paths, tmp_path, monkeypatch, altered,
+):
+    path, _ = exercise_material_paths
+    original = b"Adjunto original"
+    metadata = upload(client, path, data=original)
+    assert metadata.status_code == 201
+    [stored] = list(client.app.state.materials_path.iterdir())
+
+    monkeypatch.delenv("DUOSTUDY_DB_PATH")
+    default_database = config.database_path()
+    default_database.parent.mkdir(parents=True)
+    with client.app.state.engine.connect() as connection:
+        driver = connection.connection.driver_connection
+        with closing(connect(default_database, autocommit=True)) as target:
+            driver.backup(target)
+    monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
+    checkout_a = tmp_path / "A"
+    previous = checkout_a / "data" / "materials"
+    previous.mkdir(parents=True)
+    legacy = previous / stored.name
+    legacy_bytes = b"X" * len(original) if altered else original
+    legacy.write_bytes(legacy_bytes)
+
+    monkeypatch.setattr(config, "__file__", str(checkout_a / "backend/app/db/config.py"))
+    with TestClient(create_app(), headers=client.headers) as first:
+        assert first.get(path + "/archivo").status_code == (409 if altered else 200)
+    checkout_b = tmp_path / "B"
+    monkeypatch.setattr(config, "__file__", str(checkout_b / "backend/app/db/config.py"))
+    with TestClient(create_app(), headers=client.headers) as second:
+        assert second.get(path).json() == metadata.json()
+        download = second.get(path + "/archivo")
+        assert download.status_code == (404 if altered else 200)
+        if not altered:
+            assert download.content == original
+    assert legacy.read_bytes() == legacy_bytes
+    shared = default_database.parent / "materials"
+    if altered:
+        assert not shared.exists()
+    else:
+        assert list(shared.iterdir()) == [shared / legacy.name]

@@ -13,7 +13,7 @@ from app.db.config import database_path, legacy_materials_path, materials_path
 from app.db.connection import make_engine
 from app.db.migrations import MIGRATION_HELP, verify_database
 from app.modules.catalog.api import router
-from app.modules.catalog.materials import interactive_material_session
+from app.modules.catalog.materials import interactive_material_session, recover_legacy_materials
 
 
 async def validation_error_handler(_request: Request, error: RequestValidationError) -> JSONResponse:
@@ -45,6 +45,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             app.state.engine = engine
             app.state.materials_path = materials_path(path)
             app.state.legacy_materials_path = legacy_materials_path(path)
+            recover_legacy_materials(engine, app.state.materials_path, app.state.legacy_materials_path)
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
             if not token and db_path is None and sys.stdout.isatty():
                 scope = sha256(str(path).encode("utf-8")).hexdigest()

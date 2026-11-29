@@ -10,6 +10,7 @@ from urllib.parse import quote
 
 from fastapi import HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, ValidationError
+from sqlalchemy import Engine, select
 from starlette.concurrency import run_in_threadpool
 
 from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
@@ -268,29 +269,66 @@ def material_fingerprint(nonce: str, content: bytes) -> str:
     return digest[:5] + "8" + digest[5:]
 
 
-def download_material(
-    root: Path, material: MaterialEjercicio, legacy_root: Path | None = None,
-) -> Response:
-    if material.clave[12] != "8":
+def read_verified_material(path: Path, key: str, size: int) -> bytes:
+    if key[12] != "8":
         raise HTTPException(409, "La copia local está pendiente de verificación.")
-    if type(material.bytes) is not int or not 1 <= material.bytes <= MAX_MATERIAL_BYTES:
+    if type(size) is not int or not 1 <= size <= MAX_MATERIAL_BYTES:
         raise HTTPException(409, "El tamaño registrado del archivo no es válido.")
-    path = root / material.clave
     try:
-        if legacy_root is not None and not path.exists() and not path.is_symlink():
-            path = legacy_root / material.clave
         if path.is_symlink() or not path.is_file():
             raise FileNotFoundError
         with path.open("rb") as source:
-            content = source.read(material.bytes + 1)
+            content = source.read(size + 1)
     except FileNotFoundError as error:
         raise HTTPException(404, "La copia local del archivo no está disponible.") from error
     except OSError as error:
         raise HTTPException(500, "No hemos podido leer la copia local del archivo.") from error
-    if len(content) != material.bytes:
+    if len(content) != size:
         raise HTTPException(409, "La copia local del archivo está incompleta o cambió de tamaño.")
-    if not compare_digest(material.clave[7:], material_fingerprint(material.clave[:7], content)):
+    if not compare_digest(key[7:], material_fingerprint(key[:7], content)):
         raise HTTPException(409, "La copia local del archivo ha cambiado.")
+    return content
+
+
+def recover_legacy_materials(engine: Engine, root: Path, legacy_root: Path | None) -> None:
+    if legacy_root is None or legacy_root == root or not legacy_root.is_dir():
+        return
+    with engine.connect() as connection:
+        records = connection.execute(select(MaterialEjercicio.clave, MaterialEjercicio.bytes)).all()
+
+    for key, size in records:
+        destination = root / key
+        if destination.exists() or destination.is_symlink():
+            continue
+        try:
+            content = read_verified_material(legacy_root / key, key, size)
+        except HTTPException as error:
+            if error.status_code == 500:
+                logger.warning("No se pudo leer un adjunto anterior para recuperarlo.", exc_info=True)
+            continue
+        try:
+            with ExitStack() as cleanup:
+                temporary_key = ".recovery-" + token_hex(16)
+                store_material(root, temporary_key, content, cleanup)
+                # Publish the complete private copy without replacing a concurrent recovery.
+                temporary = root / temporary_key
+                if os.name == "nt":
+                    temporary.rename(destination)  # Windows rename fails if the target exists.
+                else:
+                    os.link(temporary, destination)
+        except FileExistsError:
+            continue
+        except OSError:
+            logger.warning("No se pudo recuperar un adjunto en el almacén compartido.", exc_info=True)
+
+
+def download_material(
+    root: Path, material: MaterialEjercicio, legacy_root: Path | None = None,
+) -> Response:
+    path = root / material.clave
+    if legacy_root is not None and not path.exists() and not path.is_symlink():
+        path = legacy_root / material.clave
+    content = read_verified_material(path, material.clave, material.bytes)
     return Response(
         content,
         media_type="application/octet-stream",
