@@ -56,7 +56,7 @@ def test_migration_and_repeated_upgrade_preserve_data(tmp_path, from_m08):
             }
             assert connection.exec_driver_sql(
                 "SELECT version_num FROM alembic_version"
-            ).scalar_one() == "0007_material_ejercicio"
+            ).scalar_one() == "0008_material_bytes_integer"
             assert connection.exec_driver_sql("SELECT * FROM material_ejercicio").all() == []
             with pytest.raises(IntegrityError, match="ck_material_ejercicio_bytes"):
                 connection.exec_driver_sql(
@@ -85,6 +85,37 @@ def test_migration_and_repeated_upgrade_preserve_data(tmp_path, from_m08):
     finally:
         engine.dispose()
 
+
+
+def test_upgrading_m09_legacy_preserves_material_and_checks_new_sizes(tmp_path):
+    path = tmp_path / "legacy.sqlite3"
+    engine = make_engine(path)
+    try:
+        with engine.begin() as connection:
+            config = migration_config()
+            config.attributes["connection"] = connection
+            command.upgrade(config, "0007_material_ejercicio")
+            connection.exec_driver_sql("INSERT INTO asignaturas (usuario_id, nombre) VALUES (1, 'Álgebra')")
+            connection.exec_driver_sql("INSERT INTO temas (asignatura_id, nombre) VALUES (1, 'Matrices')")
+            connection.exec_driver_sql(
+                "INSERT INTO ejercicios (tema_id, titulo, enunciado) VALUES (1, 'Uno', 'A'), (1, 'Dos', 'B')"
+            )
+            values = "INSERT INTO material_ejercicio (ejercicio_id, clave, nombre, referencia, bytes) VALUES (?, ?, ?, ?, ?)"
+            connection.exec_driver_sql(values, (1, "0" * 32, "existente", "referencia", 1.5))
+
+        upgrade_database(path)
+        with engine.begin() as connection:
+            assert connection.exec_driver_sql(
+                "SELECT nombre, referencia, bytes FROM material_ejercicio WHERE ejercicio_id = 1"
+            ).one() == ("existente", "referencia", 1.5)
+            with pytest.raises(IntegrityError, match="ck_material_ejercicio_bytes"):
+                connection.exec_driver_sql(values, (2, "1" * 32, "nuevo", "referencia", 1.5))
+            connection.exec_driver_sql(values, (2, "1" * 32, "nuevo", "referencia", 4))
+            with pytest.raises(IntegrityError, match="ck_material_ejercicio_bytes"):
+                connection.exec_driver_sql("UPDATE material_ejercicio SET bytes=2.5 WHERE ejercicio_id=2")
+            assert connection.exec_driver_sql("SELECT bytes FROM material_ejercicio WHERE ejercicio_id=2").scalar_one() == 4
+    finally:
+        engine.dispose()
 
 def test_constraints_and_foreign_keys_on_each_connection(db_path):
     engine = make_engine(db_path)

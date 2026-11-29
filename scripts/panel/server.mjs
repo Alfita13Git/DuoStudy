@@ -429,7 +429,8 @@ async function handleRequest(request, response) {
     if (request.method === 'POST' && action === 'preview') {
       if (!authenticate(request)) return send(response, 403, { message: 'Token inválido.' });
       exactFields(await readJSON(request), []);
-      return send(response, 200, { url: await openPreview() });
+      await openPreview();
+      return send(response, 200, { opened: true });
     }
     if (request.method === 'GET' && (path === '/' || path === '/roadmap.html' || path === '/docs/roadmap.html')) {
       return send(response, 200, path === '/' ? getHTML(panelOrigin) : getRoadmapHTML(), 'text/html; charset=utf-8');

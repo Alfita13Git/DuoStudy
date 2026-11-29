@@ -4,12 +4,14 @@ from threading import Barrier, Event
 from urllib.parse import quote
 
 import pytest
+from alembic import command
 from fastapi.testclient import TestClient
 from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.db.config import materials_path
+from app.db.migrations import migration_config
 from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
 from app.main import create_app
 from app.modules.catalog import materials
@@ -203,7 +205,7 @@ def test_material_access_without_a_configured_session(client, db_path, exercise_
         assert visitor.get(path + "/archivo", headers=client.headers).status_code == 401
 
 
-def test_interactive_session_uses_a_private_fragment_and_rotates_on_restart(
+def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
     client, db_path, exercise_material_paths, monkeypatch, capsys,
 ):
     from types import SimpleNamespace
@@ -214,6 +216,14 @@ def test_interactive_session_uses_a_private_fragment_and_rotates_on_restart(
     monkeypatch.setenv("DUOSTUDY_DB_PATH", str(db_path))
     monkeypatch.delenv("DUOSTUDY_MATERIAL_SESSION")
     monkeypatch.setattr(main, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: True)))
+    sessions = {}
+
+    def session_for_database(scope):
+        from secrets import token_hex
+
+        return sessions.setdefault(scope, token_hex(32))
+
+    monkeypatch.setattr(main, "interactive_material_session", session_for_database)
     with TestClient(create_app()) as local:
         line = capsys.readouterr().out.strip()
         assert "://" not in line
@@ -226,12 +236,12 @@ def test_interactive_session_uses_a_private_fragment_and_rotates_on_restart(
 
     with TestClient(create_app()) as restarted:
         new_token = capsys.readouterr().out.strip().split("#material-session=", 1)[1]
-        assert new_token != token
+        assert new_token == token
         download = path + "/archivo"
         assert restarted.get(path).status_code == 401
-        assert restarted.get(download, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        assert restarted.get(download).status_code == 401
         assert restarted.get(path, headers={"Authorization": "Bearer w1." + "a" * 64}).status_code == 401
-        restarted.headers["Authorization"] = f"Bearer {new_token}"
+        restarted.headers["Authorization"] = f"Bearer {token}"
         assert restarted.get(path).status_code == 200
         assert restarted.get(download).content == b"material\x00\xff\r\n"
 
@@ -240,12 +250,11 @@ def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_
     path, _ = exercise_material_paths
     assert upload(client, path).status_code == 201
     with client.app.state.engine.begin() as connection:
-        # Simulate the earlier 0007 schema, which lacked the integer check.
-        connection.exec_driver_sql("PRAGMA ignore_check_constraints = ON")
-        try:
-            connection.exec_driver_sql("UPDATE material_ejercicio SET bytes = 1.5")
-        finally:
-            connection.exec_driver_sql("PRAGMA ignore_check_constraints = OFF")
+        config = migration_config()
+        config.attributes["connection"] = connection
+        command.downgrade(config, "0007_material_ejercicio")
+        connection.exec_driver_sql("UPDATE material_ejercicio SET bytes = 1.5")
+        command.upgrade(config, "head")
     assert client.get(path).status_code == 409
     assert client.get(path + "/archivo").status_code == 409
 

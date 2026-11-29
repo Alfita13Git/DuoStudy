@@ -22,6 +22,64 @@ STORAGE_ERROR = "No hemos podido guardar el material. Vuelve a intentarlo."
 logger = logging.getLogger(__name__)
 
 
+def interactive_material_session(scope: str) -> str:
+    if os.name != "nt":
+        return token_hex(32)
+
+    import ctypes
+    from ctypes import wintypes
+
+    class Credential(ctypes.Structure):
+        _fields_ = [
+            ("flags", wintypes.DWORD),
+            ("type", wintypes.DWORD),
+            ("target", wintypes.LPWSTR),
+            ("comment", wintypes.LPWSTR),
+            ("last_written", wintypes.FILETIME),
+            ("blob_size", wintypes.DWORD),
+            ("blob", wintypes.LPVOID),
+            ("persist", wintypes.DWORD),
+            ("attribute_count", wintypes.DWORD),
+            ("attributes", wintypes.LPVOID),
+            ("alias", wintypes.LPWSTR),
+            ("username", wintypes.LPWSTR),
+        ]
+
+    credential_pointer = ctypes.POINTER(Credential)
+    vault = ctypes.WinDLL("advapi32", use_last_error=True)
+    vault.CredReadW.argtypes = [
+        wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD, ctypes.POINTER(credential_pointer),
+    ]
+    vault.CredWriteW.argtypes = [credential_pointer, wintypes.DWORD]
+    vault.CredFree.argtypes = [wintypes.LPVOID]
+    vault.CredFree.restype = None
+
+    target = "DuoStudy/material-session/" + scope
+    generic_credential = 1
+    stored = credential_pointer()
+    if vault.CredReadW(target, generic_credential, 0, ctypes.byref(stored)):
+        try:
+            if stored.contents.blob_size != 32:
+                raise OSError("La credencial de materiales guardada no es válida.")
+            return ctypes.string_at(stored.contents.blob, 32).hex()
+        finally:
+            vault.CredFree(stored)
+    error = ctypes.get_last_error()
+    if error != 1168:  # ERROR_NOT_FOUND
+        raise ctypes.WinError(error)
+
+    secret = os.urandom(32)
+    blob = ctypes.create_string_buffer(secret)
+    credential = Credential(
+        type=generic_credential, target=target, blob_size=len(secret),
+        blob=ctypes.cast(blob, wintypes.LPVOID),
+        persist=1,  # CRED_PERSIST_SESSION: survives process restarts until Windows sign-out.
+    )
+    if not vault.CredWriteW(ctypes.byref(credential), 0):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return secret.hex()
+
+
 class MaterialCarga(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     nombre: str

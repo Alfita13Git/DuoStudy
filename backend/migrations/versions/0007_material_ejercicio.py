@@ -26,7 +26,7 @@ def upgrade() -> None:
         ),
         sa.CheckConstraint("length(trim(nombre)) > 0", name="ck_material_ejercicio_nombre"),
         sa.CheckConstraint("length(trim(referencia)) > 0", name="ck_material_ejercicio_referencia"),
-        sa.CheckConstraint("typeof(bytes) = 'integer' AND bytes BETWEEN 1 AND 10485760", name="ck_material_ejercicio_bytes"),
+        sa.CheckConstraint("bytes BETWEEN 1 AND 10485760", name="ck_material_ejercicio_bytes"),
     )
 
 

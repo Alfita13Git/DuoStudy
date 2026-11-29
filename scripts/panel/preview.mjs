@@ -1,5 +1,5 @@
 import { execFile, spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
@@ -84,7 +84,19 @@ async function responds(url) {
   }
 }
 
-export function createPreview(root, logDir, checkout) {
+async function openPreviewBrowser(url) {
+  if (process.platform === 'win32') {
+    const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    await run(powershell, ['-NoProfile', '-NonInteractive', '-Command',
+      'Start-Process -FilePath $env:DUOSTUDY_PREVIEW_URL -ErrorAction Stop'], {
+      env: { ...process.env, DUOSTUDY_PREVIEW_URL: url }, windowsHide: true, timeout: 10000,
+    });
+  } else {
+    throw new Error('La vista previa con sesión de materiales requiere Windows.');
+  }
+}
+
+export function createPreview(root, logDir, checkout, launchBrowser = openPreviewBrowser) {
   const backend = join(root, 'backend');
   const frontend = join(root, 'frontend');
   const python = join(backend, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
@@ -103,7 +115,7 @@ export function createPreview(root, logDir, checkout) {
     const migrations = join(backend, 'migrations');
     const schema = fingerprint(pythonSources(join(migrations, 'versions'))).slice(0, 16);
     const source = fingerprint([...pythonSources(join(backend, 'app')), ...pythonSources(migrations)]);
-    if (current?.source === source && current.services.every(alive) && await responds(current.url)) return current.url;
+    if (current?.source === source && current.services.every(alive) && await responds(current.url)) return current;
     if (current) {
       await Promise.all(current.services.map(stop));
       current = undefined;
@@ -114,6 +126,7 @@ export function createPreview(root, logDir, checkout) {
     mkdirSync(logDir, { recursive: true });
     const env = { ...process.env, DUOSTUDY_DB_PATH: join(data, 'duostudy.sqlite3'),
       DUOSTUDY_MATERIALS_PATH: join(data, 'materials'), PYTHONDONTWRITEBYTECODE: '1' };
+    const materialSession = randomBytes(32).toString('hex');
     const log = openSync(logFile, 'a');
     const services = [];
     try {
@@ -123,7 +136,8 @@ export function createPreview(root, logDir, checkout) {
       const url = 'http://' + loopback + ':' + frontPort;
       const migrated = await run(python, ['-m', 'app.migrate'], { cwd: backend, env, windowsHide: true, timeout: 30000 });
       if (migrated.stderr) appendFileSync(log, migrated.stderr);
-      services.push(startService(python, ['-c', backendWorker, String(backPort)], backend, env, log));
+      services.push(startService(python, ['-c', backendWorker, String(backPort)], backend,
+        { ...env, DUOSTUDY_MATERIAL_SESSION: materialSession }, log));
       const proxyEnv = { ...env, DUOSTUDY_API_TARGET: 'http://' + loopback + ':' + backPort };
       services.push(startService(process.execPath, ['--input-type=module', '-e', frontendWorker,
         pathToFileURL(vite).href, '--host', loopback, '--port', String(frontPort), '--strictPort'],
@@ -131,8 +145,8 @@ export function createPreview(root, logDir, checkout) {
       const deadline = Date.now() + 15000;
       while (Date.now() < deadline && services.every(alive)) {
         if (await responds(url) && services.every(alive)) {
-          current = { url, source, services };
-          return url;
+          current = { url, materialSession, source, services };
+          return current;
         }
         await delay(200);
       }
@@ -147,9 +161,19 @@ export function createPreview(root, logDir, checkout) {
     }
   }
 
-  return () => {
-    if (!opening) opening = open().finally(() => { opening = undefined; });
-    return opening;
+  return async () => {
+    if (!opening) {
+      opening = (async () => {
+        const preview = await open();
+        // Hand the capability to the logged-in desktop. The HTTP caller receives no secret.
+        try {
+          await launchBrowser(preview.url + '/#material-session=' + preview.materialSession);
+        } catch {
+          throw new Error('No se pudo abrir la vista previa en el navegador de esta sesión.');
+        }
+      })().finally(() => { opening = undefined; });
+    }
+    await opening;
   };
 }
 
@@ -182,7 +206,7 @@ export function previewPage(token, nonce) {
         const result = await response.json();
         if (!response.ok) throw new Error(response.status === 403 ?
           'El panel se actualizó. Vuelve a abrir la vista previa.' : result.message);
-        location.replace(result.url);
+        document.getElementById('estado').textContent = 'Vista previa abierta en el navegador.';
       } catch (error) {
         document.getElementById('estado').textContent = error.message || 'No se pudo abrir DuoStudy.';
       }
