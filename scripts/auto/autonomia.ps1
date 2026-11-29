@@ -171,6 +171,9 @@ function Invoke-AutoReadOnlyAttempt($Prompt, $SchemaName, $Key) {
     $arguments = @(Get-CodexArgs $profilePhase $output $Prompt -ReadOnly)
     $arguments = @($arguments[0..($arguments.Count - 2)]) +
         @('--output-schema', (Join-Path $PSScriptRoot $SchemaName), $arguments[-1])
+    if ($Key -cmatch '^review-M\d{2}-(?:completa|incremental)-([a-f0-9]{40,64})\.\.([a-f0-9]{40,64})-') {
+        Assert-ClosePreflight $closeAllowed $Matches[1] -Review
+    }
     $result = Invoke-Logged $codexExecutable $arguments $trace
     if ($tree -cne ((Get-Snapshot) -join $nl) -or $controls -cne ((Get-ControlSnapshot) -join $nl) -or
         !(Test-Path -LiteralPath $runPath) -or (Get-FileHash -LiteralPath $runPath).Hash -cne $runHash) {

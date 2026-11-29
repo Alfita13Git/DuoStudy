@@ -43,7 +43,7 @@ Si **Confirmar y continuar** apunta a un módulo estacionado y otro candidato oc
 
 - **Decisiones.** Pendientes muestra una consulta por regla abierta del flujo principal de estudio. La pregunta incluye entre dos y tres opciones, sus efectos y una recomendación. Una consulta repetida reutiliza la existente. Los acuerdos se aplican desde el registro. Las soluciones técnicas dentro del alcance se registran como `técnica (auto)` y se verifican con las pruebas del módulo.
 - **Navegador.** El informe indica qué criterio queda por revisar y guarda los que pasaron en `docs/evidence/Mxx/`. Usa **Aceptar y continuar** o `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx -ContinuarTanda` después de verificar los pendientes del diff indicado.
-- **Revisión.** En modo autónomo, dos revisores con hallazgos técnicos vuelven a la corrección y a las pruebas. Cada candidato corregido requiere dos revisiones nuevas antes de cerrar. Si una corrección queda sin cambios comprobables o los revisores discrepan, el motivo aparece en **Ejecución → Incidencias de ejecución**. **Pendientes** se reserva para decisiones que requieren respuesta.
+- **Revisión.** En modo autónomo, dos revisores con hallazgos técnicos vuelven a la corrección y a las pruebas. Antes de corregir o revisar, el ejecutor verifica el índice, el alcance, el punto de control y la evidencia exigida. Un bloqueo local aparece en **Ejecución** con su siguiente paso. **Continuar** reutiliza ese bloqueo mientras el estado sea el mismo. Si el candidato puede aislarse, la tanda planifica el resto del trabajo autorizado. Si una corrección queda sin cambios comprobables o los revisores discrepan, el motivo aparece en **Ejecución → Incidencias de ejecución**. **Pendientes** se reserva para decisiones que requieren respuesta.
 - **Git y pruebas.** Retén el trabajo encontrado. Revisa `git status`, la ficha y el checkpoint. Un hook o estado fuera de alcance pide que el operador resuelva la causa. Con pruebas fallidas, corrige dentro del alcance y consulta las trazas de ambos intentos.
 
 Una parada dura que impide seguir con la tanda termina con código 2. **Pendientes** muestra el motivo registrado en `docs/pendientes.md` y lo que se necesita para proseguir. El panel pide confirmar que la causa está resuelta antes de reanudar. En terminal, usa `pwsh -File scripts/auto/tanda.ps1 -Modulo Mxx -ResolverParada -ContinuarTanda`.
@@ -51,6 +51,11 @@ Una parada dura que impide seguir con la tanda termina con código 2. **Pendient
 Cada lanzamiento efectivo añade un bloque a `docs/informes/tanda-AAAA-MM-DD.md`. El panel muestra el resultado final con **Aviso: sí**. Bandeja, informes de tanda y trazas son registros locales generados. Las fichas, el registro de decisiones, las revisiones y las evidencias de módulo forman parte de los commits del flujo.
 
 Los dictámenes automáticos pueden compartir puntos ciegos por usar el mismo modelo. Los escenarios de navegador comprueban efectos declarados en Chromium y pueden omitir casos nuevos. Git y los registros de control comprueban cambios observables en el repositorio. Los procesos de escritura dependen además del sandbox local.
+
+
+La corrección recibe los hallazgos del candidato, sus rutas y pruebas, los criterios de la ficha y referencias concretas. Tras probar la corrección, una revisión de solo lectura examina el intervalo entre el candidato anterior y el nuevo. Si quedan hallazgos, la corrección continúa desde ese intervalo. Para cerrar, son obligatorios dos OK independientes sobre el mismo candidato completo, desde la base original del módulo. Las lentes son Datos y contratos y Seguridad y regresiones. Los resultados se guardan por intervalo, candidato y lente. Una reanudación reutiliza los resultados ya guardados para ese mismo intervalo, incluido el primer OK si se detuvo antes del segundo.
+
+La simulación del cierre se ejecuta con **pwsh -NoProfile -File scripts/auto/tests/pruebas-cierre.ps1**.
 
 ## Verificación
 

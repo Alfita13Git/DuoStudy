@@ -108,7 +108,7 @@ function Test-TandaParkedRun {
 }
 
 function Write-TandaShelf($Path, $Shelf) {
-    Write-Text $Path (($Shelf | ConvertTo-Json -Depth 7) + $nl)
+    Write-Text $Path (($Shelf | ConvertTo-Json -Depth 10) + $nl)
 }
 
 function Get-TandaStash($Message) {

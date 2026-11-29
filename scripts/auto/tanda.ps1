@@ -221,7 +221,7 @@ function Save-Run($State, $Reason, [switch]$Remember) {
     $run.estado = $State
     $run.motivo = $Reason
     $run.actualizado = [DateTimeOffset]::Now.ToString('o')
-    if ($journal -and !$stillParked) { Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl) }
+    if ($journal -and !$stillParked) { Write-Text $journalPath (($journal | ConvertTo-Json -Depth 10) + $nl) }
     Write-Text $runPath (($run | ConvertTo-Json) + $nl)
     if ($stillParked) { Remember-ManagedRun }
     if ($State -ceq 'en curso') { Write-PanelProgress $Reason }
@@ -237,7 +237,10 @@ function Assert-Resume {
         if (!$descends -or (Invoke-Git rev-list --merges $range)) {
             throw 'HEAD dejó de continuar linealmente desde el punto de control.'
         }
-        $control = @('docs/tanda.md') + $operatorFiles
+        $control = @('docs/tanda.md', 'docs/operacion-autonoma.md',
+            'scripts/auto/autonomia.ps1', 'scripts/auto/autonomia-criterios.ps1',
+            'scripts/auto/plan-tanda.ps1', 'scripts/auto/tanda.ps1',
+            'scripts/auto/tests/pruebas-cierre.ps1') + $operatorFiles
         $manualScope = @($ficha) + $journal.scope
         $manualFix = $run.fase -eq 5 -and !$autonomous -and $reviewer -eq 'manual' -and
             ($journal.correction -eq 'con hallazgos' -or ($resolveForModule -and $run.parada_dura -eq 'revision_desacuerdo'))
@@ -403,6 +406,7 @@ function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, 
 
 function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
     Assert-PanelRunning
+    if ($autonomous -and $Phase -eq 5) { Assert-ClosePreflight $Allowed $journal.base }
     $description = if ($Suffix -eq '-correccion') { 'Codex está corrigiendo los hallazgos de revisión.' }
         elseif ($Phase -eq 5) { 'Codex está preparando el informe de cierre.' }
         else { 'Sesión de Codex iniciada para esta fase.' }
@@ -638,20 +642,27 @@ function Test-PanelReviewChange {
     }
 }
 
-function Invoke-Review([switch]$Again) {
+function Invoke-Review([switch]$Again, [string]$DeltaBase) {
     Assert-PanelRunning
     if ($autonomous) {
-        $key = if ($Again) { 'review-verificacion' } else { 'review-inicial' }
-        $pair = Invoke-WithAutoRetry $key { Invoke-AutoReview -Again:$Again }
-        $previous = if ($Again -and $journal.initialReview) { $journal.initialReview + $nl * 2 } else { '' }
-        Write-Text (Join-Path $repo $reviewRelative) ($previous + $pair.Body + $nl)
+        $base = if ($DeltaBase) { $DeltaBase } else { $journal.base }
+        Assert-ClosePreflight $closeAllowed $base -Review
+        $pair = Invoke-AutoReview $base -Delta:([bool]$DeltaBase)
+        $report = Join-Path $repo $reviewRelative
+        $previous = if (Test-Path -LiteralPath $report) { [IO.File]::ReadAllText($report).TrimEnd() }
+        if (!$previous -or !$previous.Contains($pair.Body, [StringComparison]::Ordinal)) {
+            $prefix = if ($previous) { $previous + $nl * 2 } else { '' }
+            Write-Text $report ($prefix + $pair.Body + $nl)
+        }
+        $journal.lastCloseReview = $run.commit
         $batch.evidence.Add($reviewRelative)
         if ($pair.Status -eq 'desacuerdo') {
             Save-Run 'en curso' 'Informes independientes conservados.' -Remember
-            Stop-Auto 'revision_desacuerdo' 'Los revisores discrepan sobre el resultado.' $pair.Action
+            Stop-Auto 'revision_desacuerdo' 'La revisión requiere resolver una discrepancia o aportar evidencia.' $pair.Action
         }
-        if (!$Again) { $journal.initialReview = $pair.Body }
-        if ($pair.Status -eq 'OK') { $journal.reviewedAuto = $run.commit }
+        if (!$Again -and !$DeltaBase) { $journal.initialReview = $pair.Body }
+        if (!$DeltaBase -and $pair.Status -ceq 'OK') { $journal.reviewedAuto = $run.commit }
+        Save-Run 'en curso' 'Revisión del candidato registrada.' -Remember
         return $pair.Status
     }
     $head = Invoke-Git rev-parse HEAD
@@ -788,6 +799,11 @@ function Invoke-Module {
         }
         if ($hasCheckpoint) {
             Restore-TandaModule @(Get-OtherManagedRunPaths)
+            if ($autonomous -and $run.fase -in @(4, 5)) {
+                $allowedAtResume = @($ficha, $reviewRelative) + $decisionFiles + @($journal.scope) + @($journal.evidence)
+                if ($journal.closing -or $journal.verified -or (Test-CloseFinalReview)) { $allowedAtResume += 'context.md' }
+                Assert-CloseTree $allowedAtResume
+            }
             Assert-Resume
         } else {
             Assert-Scope $decisionFiles
@@ -865,6 +881,7 @@ function Invoke-Module {
             Save-Run 'en curso' "Fase $phase en curso." -Remember
             Write-Host "$id — fase $phase"
             $moduleFiles = $phaseAllowed + @($journal.scope | Where-Object { $_ }) + @($journal.evidence | Where-Object { $_ })
+            $closeAllowed = $moduleFiles + $reviewRelative
             switch ($phase) {
                 1 {
                     if (Test-Path -LiteralPath $scopeFile) { Remove-Item -LiteralPath $scopeFile }
@@ -975,13 +992,16 @@ function Invoke-Module {
                     if ($autonomous -or $run.revision -ne 'no aplica') { $run.revision = Invoke-Review }
                 }
                 5 {
-                    if ($autonomous -and !$journal.initialReview -and $journal.reviewedAuto -ne $run.commit) {
+                    if ($autonomous -and !$journal.correction -and $run.revision -cne 'hallazgos' -and !(Test-CloseFinalReview)) {
                         $run.revision = Invoke-Review
                         Save-Run 'en curso' 'Revisión autónoma del candidato registrada.' -Remember
-                        if ($journal.correction -and $run.revision -ne 'OK') {
-                            $journal.correction = 'con hallazgos'
+                    }
+                    if ($autonomous -and $journal.verified -and !(Test-CloseFinalReview)) {
+                        $run.revision = Invoke-Review -Again
+                        if ($run.revision -cne 'OK') {
                             $journal.verified = $false
-                            Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
+                            $journal.correction = 'con hallazgos'
+                            Save-Run 'en curso' 'El candidato completo requiere otra corrección.' -Remember
                         }
                     }
                     while (($run.revision -eq 'hallazgos' -or $journal.correction) -and !$journal.verified) {
@@ -992,15 +1012,24 @@ function Invoke-Module {
                         $allowed = $moduleFiles + $reviewRelative
                         if ($autonomous -and $journal.correction -ceq 'con hallazgos') {
                             $journal.correction = $null
+                            $journal.correctionBase = $null
                             Save-Run 'en curso' 'Nueva corrección técnica a partir de la última revisión.' -Remember
                         }
                         if (!$journal.correction) {
-                            $extra = "Verifica y corrige los hallazgos del último intervalo de $reviewRelative dentro del alcance: $($moduleFiles -join ', '). Aplica los acuerdos y las decisiones técnicas registrados. Pregunta solo por reglas clave del flujo de estudio que sigan abiertas. No actualices context.md ni cierres el módulo. Documenta qué hallazgos descartas y por qué."
-                            $null = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $allowed '-correccion'
+                            if ($autonomous) {
+                                Assert-ClosePreflight $allowed $journal.base
+                                $journal.correctionBase = $run.commit
+                                Save-Run 'en curso' 'Corrección preparada para los hallazgos abiertos.' -Remember
+                                $null = Invoke-Codex 5 (Get-CloseCorrectionPrompt) $allowed '-correccion'
+                            } else {
+                                $extra = "Verifica y corrige los hallazgos del último intervalo de $reviewRelative dentro del alcance."
+                                $null = Invoke-Codex 5 (Get-PhasePrompt 5 $extra) $allowed '-correccion'
+                            }
                             $journal.correction = 'preparada'
                             Save-Run 'en curso' 'Ciclo de corrección verificado en Git.' -Remember
                         }
                         if ($journal.correction -eq 'preparada') {
+                            if ($autonomous) { Assert-ClosePreflight $allowed $journal.base }
                             Assert-Tests 5
                             $frontend = @(Get-Snapshot -FrontendOnly)
                             if ($uiMode -eq 'manual' -and $frontend.Count -and
@@ -1034,7 +1063,23 @@ function Invoke-Module {
                         if ($journal.correction -eq 'con hallazgos' -and ($autonomous -or $reviewer -ne 'manual')) {
                             Stop-Auto 'hallazgos_persistentes' 'Quedan hallazgos tras un ciclo de corrección.' "Revisa $reviewRelative y decide la corrección. Usa el revisor manual para validarla."
                         }
-                        $run.revision = Invoke-Review -Again
+                        $incremental = $null
+                        if ($autonomous) {
+                            $closeAllowed = $allowed
+                            $previousCandidate = $journal.correctionBase
+                            if (!$previousCandidate) {
+                                $previousCandidate = Get-LatestCloseReview
+                                if ($previousCandidate -ceq $run.commit) { $previousCandidate = $null }
+                            }
+                            if ($previousCandidate) {
+                                if (!$journal.correctionBase) {
+                                    $journal.correctionBase = $previousCandidate
+                                    Save-Run 'en curso' 'Intervalo de corrección guardado.' -Remember
+                                }
+                                $incremental = Invoke-Review -Again -DeltaBase $previousCandidate
+                            }
+                        }
+                        $run.revision = if ($incremental -ceq 'hallazgos') { $incremental } else { Invoke-Review -Again }
                         if ($run.revision -ne 'OK') {
                             $journal.correction = 'con hallazgos'
                             Save-Run 'en curso' 'Verificación con hallazgos.' -Remember
@@ -1043,6 +1088,9 @@ function Invoke-Module {
                         }
                         $journal.verified = $true
                         Save-Run 'en curso' 'Revisión de la corrección OK.' -Remember
+                    }
+                    if ($autonomous -and !(Test-CloseFinalReview)) {
+                        throw "Faltan los dos OK del candidato final de $id."
                     }
                     if (!$journal.closing) {
                         $extra = "Commit verificado: $($run.commit). Revisión registrada: $($run.revision). Solo actualiza context.md y da el informe de cinco líneas. El ejecutor regenera el panel. No modifiques código."
@@ -1085,7 +1133,7 @@ function Invoke-Module {
                     try {
                         $null = New-ModuleCommit "Docs: registrar aceptación de $id" @() -IncludeRun
                         $journal.head = Invoke-Git rev-parse HEAD
-                        Write-Text $journalPath (($journal | ConvertTo-Json -Depth 5) + $nl)
+                        Write-Text $journalPath (($journal | ConvertTo-Json -Depth 10) + $nl)
                     } catch {
                         $run.fase = 3
                         throw
@@ -1107,7 +1155,8 @@ function Invoke-Module {
             $batch.message = $reason
             Save-Run 'parado' $reason
         } elseif (!$run.parada_dura -or ($resolveForModule -and $_.Exception.Data['StopCode'] -and
-            $_.Exception.Data['StopCode'] -cne $run.parada_dura)) {
+            ($_.Exception.Data['StopCode'] -cne $run.parada_dura -or
+                ($run.parada_dura -ceq 'preflight_cierre' -and $reason -cne $run.motivo)))) {
             if ($run.pendiente_id) { Complete-Pending $run.pendiente_id }
             $code = $_.Exception.Data['StopCode']
             $action = $_.Exception.Data['StopAction']
@@ -1321,7 +1370,7 @@ try {
             if ($entry.estado -eq 'hecho' -and !(Test-Path -LiteralPath (Join-Path $logs "$candidate-estado.json"))) { continue }
             if ($entry.estado -eq 'hecho' -and !@(Get-Changed | Where-Object Path -eq "docs/runs/$candidate.json").Count) { continue }
             if (@(Get-TandaBlockingDependencies $candidate $dependencies $runs).Count) { continue }
-            $autoResolved = (Test-DecisionResolution $candidate $entry $decisions) -or (Test-AutoReviewResume $entry)
+            $autoResolved = (Test-DecisionResolution $candidate $entry $decisions) -or (Test-AutoReviewResume $entry) -or (Test-CloseLocalResume $candidate $entry)
             if (!$explicit -and (($entry.parada_dura -and !$autoResolved) -or
                 @(Get-PendingDecisionIds $candidate $decisions).Count)) {
                 # Los bloqueos ya registrados solo se omiten si el árbol que dejaron está aislado.
@@ -1346,7 +1395,7 @@ try {
         $run = $runs[$id]
         $acceptForModule = !$operatorUsed -and $Aceptar -and $id -eq $Modulo
         $resolveForModule = (!$operatorUsed -and $ResolverParada -and $id -eq $Modulo) -or
-            (Test-DecisionResolution $id $run $decisions) -or (Test-AutoReviewResume $run)
+            (Test-DecisionResolution $id $run $decisions) -or (Test-AutoReviewResume $run) -or (Test-CloseLocalResume $id $run)
         if ($id -eq $Modulo) { $operatorUsed = $true }
         if (!$Simulacro) { Write-TandaPlan $id }
         $ficha = "docs/modules/$id.md"
