@@ -343,3 +343,58 @@ def test_materials_follow_explicit_database_without_material_override(tmp_path, 
     assert materials_path() == database.parent / "materials"
     other = tmp_path / "otro" / "db.sqlite3"
     assert materials_path(other) == other.parent / "materials"
+
+
+def test_pending_disk_read_does_not_block_another_exercise_draft(
+    client, exercise_material_paths, monkeypatch,
+):
+    first, second = exercise_material_paths
+    original = b"Adjunto de prueba"
+    assert upload(client, first, data=original).status_code == 201
+    [stored] = list(materials_path().iterdir())
+    reading = Event()
+    release = Event()
+    open_file = type(stored).open
+
+    def paused_open(path, mode="r", *args, **kwargs):
+        if path == stored and mode == "rb":
+            reading.set()
+            assert release.wait(15)
+        return open_file(path, mode, *args, **kwargs)
+
+    monkeypatch.setattr(type(stored), "open", paused_open)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        pending = workers.submit(client.get, first + "/archivo")
+        try:
+            assert reading.wait(5)
+            response_path = second.removesuffix("/material") + "/respuesta"
+            draft = workers.submit(
+                client.put, response_path + "/borrador",
+                json={"texto": "Borrador sintético", "revision": 0},
+            )
+            assert draft.result(timeout=8).status_code == 200
+            assert client.get(response_path).json()["borrador"] == "Borrador sintético"
+            assert not pending.done()
+        finally:
+            release.set()
+        download = pending.result(timeout=5)
+        assert download.status_code == 200
+        assert download.content == original
+
+
+def test_download_preserves_verified_copy_in_previous_location(
+    client, exercise_material_paths, tmp_path,
+):
+    path, _ = exercise_material_paths
+    original = b"Adjunto original"
+    assert upload(client, path, data=original).status_code == 201
+    previous = client.app.state.materials_path
+    [stored] = list(previous.iterdir())
+    client.app.state.materials_path = tmp_path / "nuevo" / "materials"
+    client.app.state.legacy_materials_path = previous
+
+    download = client.get(path + "/archivo")
+    assert download.status_code == 200
+    assert download.content == original
+    assert stored.read_bytes() == original
+    assert not client.app.state.materials_path.exists()

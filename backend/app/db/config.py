@@ -19,17 +19,35 @@ def database_path(override: Path | None = None) -> Path:
     return path.resolve()
 
 
-def materials_path(db_path: Path | None = None) -> Path:
-    configured = os.environ.get("DUOSTUDY_MATERIALS_PATH")
-    if configured is None:
-        resolved = database_path(db_path)
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        if local_app_data:
-            default = Path(local_app_data) / "DuoStudy" / "duostudy.sqlite3"
-            if resolved == default.resolve():
-                return Path(__file__).resolve().parents[3] / "data" / "materials"
-        return resolved.parent / "materials"
-    path = Path(configured).expanduser()
+def private_materials_path(path: Path) -> Path:
     if not path.is_absolute():
         raise ValueError("DUOSTUDY_MATERIALS_PATH debe ser una ruta absoluta.")
-    return path.resolve()
+    frontend = Path(__file__).resolve().parents[3] / "frontend"
+    resolved = path.resolve()
+    served_roots = (frontend, frontend / "public", frontend / "dist")
+    if path.is_relative_to(frontend) or any(
+        resolved.is_relative_to(root.resolve()) for root in served_roots
+    ):
+        raise ValueError("La ruta de materiales debe estar fuera del frontend.")
+    return resolved
+
+
+def materials_path(db_path: Path | None = None) -> Path:
+    configured = os.environ.get("DUOSTUDY_MATERIALS_PATH")
+    if configured is not None:
+        return private_materials_path(Path(configured).expanduser())
+    return private_materials_path(database_path(db_path).parent / "materials")
+
+
+def legacy_materials_path(db_path: Path) -> Path | None:
+    local_app_data = os.environ.get("LOCALAPPDATA")
+    if "DUOSTUDY_MATERIALS_PATH" in os.environ or not local_app_data:
+        return None
+    default = Path(local_app_data) / "DuoStudy" / "duostudy.sqlite3"
+    if db_path != default.resolve():
+        return None
+    previous = Path(__file__).resolve().parents[3] / "data" / "materials"
+    try:
+        return private_materials_path(previous)
+    except ValueError:
+        return None

@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect
 from sqlalchemy.exc import IntegrityError
 
+from app.db import config
 from app.db.config import database_path, materials_path
 from app.db.connection import make_engine
 from app.db.migrations import migration_config, upgrade_database
@@ -181,9 +182,13 @@ def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
     assert materials_path() == tmp_path / "materiales"
     monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
     monkeypatch.delenv("DUOSTUDY_DB_PATH")
-    expected = Path(__file__).resolve().parents[3] / "data" / "materials"
-    assert materials_path() == expected
     default_database = database_path()
+    expected = default_database.parent / "materials"
+    for checkout in ("copia-a", "copia-b"):
+        root = tmp_path / checkout
+        monkeypatch.setattr(config, "__file__", str(root / "backend/app/db/config.py"))
+        assert materials_path() == expected
+        assert config.legacy_materials_path(default_database) == root / "data/materials"
     monkeypatch.setenv("DUOSTUDY_DB_PATH", str(default_database))
     assert materials_path() == materials_path(default_database) == expected
     monkeypatch.chdir(tmp_path)
@@ -192,3 +197,11 @@ def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
         monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", value)
         with pytest.raises(ValueError, match="ruta absoluta"):
             materials_path()
+
+
+@pytest.mark.parametrize("relative", ["frontend", "frontend/public/privado", "frontend/dist/materials"])
+def test_materials_path_rejects_frontend_storage(tmp_path, monkeypatch, relative):
+    monkeypatch.setattr(config, "__file__", str(tmp_path / "backend/app/db/config.py"))
+    monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / relative))
+    with pytest.raises(ValueError, match="fuera del frontend"):
+        materials_path()

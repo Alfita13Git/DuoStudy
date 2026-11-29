@@ -268,13 +268,17 @@ def material_fingerprint(nonce: str, content: bytes) -> str:
     return digest[:5] + "8" + digest[5:]
 
 
-def download_material(root: Path, material: MaterialEjercicio) -> Response:
+def download_material(
+    root: Path, material: MaterialEjercicio, legacy_root: Path | None = None,
+) -> Response:
     if material.clave[12] != "8":
         raise HTTPException(409, "La copia local está pendiente de verificación.")
     if type(material.bytes) is not int or not 1 <= material.bytes <= MAX_MATERIAL_BYTES:
         raise HTTPException(409, "El tamaño registrado del archivo no es válido.")
     path = root / material.clave
     try:
+        if legacy_root is not None and not path.exists() and not path.is_symlink():
+            path = legacy_root / material.clave
         if path.is_symlink() or not path.is_file():
             raise FileNotFoundError
         with path.open("rb") as source:

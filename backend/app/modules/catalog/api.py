@@ -422,7 +422,12 @@ def descargar_material(
     material = session.get(MaterialEjercicio, ejercicio_id)
     if material is None:
         raise HTTPException(404, "El ejercicio no tiene material adjunto.")
-    return download_material(request.app.state.materials_path, material)
+    # Keep the loaded metadata while releasing SQLite before reading the file.
+    session.expunge(material)
+    session.rollback()
+    return download_material(
+        request.app.state.materials_path, material, request.app.state.legacy_materials_path,
+    )
 
 
 def escribir_respuesta(
