@@ -406,3 +406,5 @@ export async function createBrowserSession(root, evidence) {
     throw error;
   }
 }
+
+export { chromium, connect, freePort, launch, stop, until };

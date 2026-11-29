@@ -1,0 +1,23 @@
+{
+  "plataforma": "win32",
+  "pruebas": [
+    {
+      "nombre": "Vista previa",
+      "formulario": "adjunto visible",
+      "descarga": 200,
+      "sin_sesion": 401,
+      "bytes": 34
+    },
+    {
+      "nombre": "API interactiva y misma pestaña",
+      "procesos": [
+        9728,
+        16700
+      ],
+      "credencial_reintroducida": false,
+      "descarga": 200,
+      "sin_sesion": 401,
+      "bytes": 34
+    }
+  ]
+}
