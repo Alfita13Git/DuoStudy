@@ -203,7 +203,7 @@ def test_material_access_without_a_configured_session(client, db_path, exercise_
         assert visitor.get(path + "/archivo", headers=client.headers).status_code == 401
 
 
-def test_interactive_start_provides_an_authorized_link(
+def test_interactive_session_uses_a_private_fragment_and_rotates_on_restart(
     client, db_path, exercise_material_paths, monkeypatch, capsys,
 ):
     from types import SimpleNamespace
@@ -216,23 +216,24 @@ def test_interactive_start_provides_an_authorized_link(
     monkeypatch.setattr(main, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: True)))
     with TestClient(create_app()) as local:
         line = capsys.readouterr().out.strip()
+        assert "://" not in line
         token = line.split("#material-session=", 1)[1]
+        assert len(bytes.fromhex(token)) == 32
         local.headers["Authorization"] = f"Bearer {token}"
         assert client.get(path).json() is None
         assert upload(local, path).status_code == 201
         assert local.get(path + "/archivo").content == b"material\x00\xff\r\n"
 
-    if token.startswith("w1."):
-        with TestClient(create_app()) as restarted:
-            capsys.readouterr()
-            assert restarted.get(path).status_code == 401
-            headers = {"Authorization": f"Bearer {token}"}
-            assert restarted.get(path, headers=headers).status_code == 200
-            assert restarted.get(path + "/archivo", headers=headers).content == b"material\x00\xff\r\n"
-            assert restarted.get(path, headers={"Authorization": "Bearer w1.1234"}).status_code == 401
-        _, verify_other_database = materials.interactive_material_session(db_path.with_name("otra.sqlite3"))
-        assert verify_other_database is not None
-        assert not verify_other_database(token)
+    with TestClient(create_app()) as restarted:
+        new_token = capsys.readouterr().out.strip().split("#material-session=", 1)[1]
+        assert new_token != token
+        download = path + "/archivo"
+        assert restarted.get(path).status_code == 401
+        assert restarted.get(download, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        assert restarted.get(path, headers={"Authorization": "Bearer w1." + "a" * 64}).status_code == 401
+        restarted.headers["Authorization"] = f"Bearer {new_token}"
+        assert restarted.get(path).status_code == 200
+        assert restarted.get(download).content == b"material\x00\xff\r\n"
 
 
 def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_material_paths):

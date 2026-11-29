@@ -295,10 +295,8 @@ def require_material_session(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(HTTPBearer(auto_error=False))],
 ) -> None:
     token = request.app.state.material_session
-    verify = request.app.state.verify_material_session
-    authorized = credentials is not None and (
-        compare_digest(credentials.credentials.encode("utf-8"), token.encode("ascii"))
-        if token is not None else verify is not None and verify(credentials.credentials)
+    authorized = credentials is not None and token is not None and compare_digest(
+        credentials.credentials.encode("utf-8"), token.encode("ascii"),
     )
     if not authorized:
         raise HTTPException(

@@ -1,7 +1,6 @@
 import base64
 import logging
 import os
-from collections.abc import Callable
 from hashlib import sha256
 from secrets import compare_digest, token_hex
 from contextlib import ExitStack, contextmanager
@@ -21,58 +20,6 @@ BODY_TOO_LARGE = "La solicitud del adjunto es demasiado grande. Acorta la refere
 TOO_LARGE = "El archivo supera el límite de 10 MiB."
 STORAGE_ERROR = "No hemos podido guardar el material. Vuelve a intentarlo."
 logger = logging.getLogger(__name__)
-MATERIAL_SESSION_PROOF = b"DuoStudy material session v1"
-
-
-def windows_session_data(data: bytes, database: Path, *, protect: bool) -> bytes:
-    import ctypes
-    from ctypes import wintypes
-
-    class Blob(ctypes.Structure):
-        _fields_ = [("size", wintypes.DWORD), ("data", ctypes.c_void_p)]
-
-    crypt = ctypes.WinDLL("crypt32", use_last_error=True)
-    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel.LocalFree.argtypes = [ctypes.c_void_p]
-    kernel.LocalFree.restype = ctypes.c_void_p
-    operation = crypt.CryptProtectData if protect else crypt.CryptUnprotectData
-    blob_pointer = ctypes.POINTER(Blob)
-    operation.argtypes = [
-        blob_pointer, ctypes.c_void_p, blob_pointer, ctypes.c_void_p,
-        ctypes.c_void_p, wintypes.DWORD, blob_pointer,
-    ]
-    operation.restype = wintypes.BOOL
-    payload = ctypes.create_string_buffer(data)
-    scope = sha256(os.fsencode(os.path.normcase(database))).digest()
-    entropy = ctypes.create_string_buffer(scope)
-    source = Blob(len(data), ctypes.addressof(payload))
-    context = Blob(len(scope), ctypes.addressof(entropy))
-    result = Blob()
-    # DPAPI uses the current Windows user by default. Never prompt during a request.
-    if not operation(ctypes.byref(source), None, ctypes.byref(context), None, None, 1, ctypes.byref(result)):
-        raise ctypes.WinError(ctypes.get_last_error())
-    try:
-        return ctypes.string_at(result.data, result.size)
-    finally:
-        kernel.LocalFree(result.data)
-
-
-def interactive_material_session(database: Path) -> tuple[str, Callable[[str], bool] | None]:
-    if os.name != "nt":
-        return token_hex(32), None
-
-    token = "w1." + windows_session_data(MATERIAL_SESSION_PROOF, database, protect=True).hex()
-
-    def verify(candidate: str) -> bool:
-        if not candidate.startswith("w1.") or len(candidate) > 4096:
-            return False
-        try:
-            proof = windows_session_data(bytes.fromhex(candidate[3:]), database, protect=False)
-        except (ValueError, OSError):
-            return False
-        return compare_digest(proof, MATERIAL_SESSION_PROOF)
-
-    return token, verify
 
 
 class MaterialCarga(BaseModel):
