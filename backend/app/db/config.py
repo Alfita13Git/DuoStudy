@@ -46,6 +46,9 @@ def legacy_materials_path(db_path: Path) -> Path | None:
     default = Path(local_app_data) / "DuoStudy" / "duostudy.sqlite3"
     if db_path != default.resolve():
         return None
+    configured = os.environ.get("DUOSTUDY_LEGACY_MATERIALS_PATH")
+    if configured is not None:
+        return private_materials_path(Path(configured).expanduser())
     previous = Path(__file__).resolve().parents[3] / "data" / "materials"
     try:
         return private_materials_path(previous)

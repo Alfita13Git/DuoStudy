@@ -404,8 +404,9 @@ def test_download_preserves_verified_copy_in_previous_location(
 
 
 @pytest.mark.parametrize("altered", [False, True])
+@pytest.mark.parametrize("open_b_first", [False, True])
 def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
-    client, exercise_material_paths, tmp_path, monkeypatch, altered,
+    client, exercise_material_paths, tmp_path, monkeypatch, altered, open_b_first,
 ):
     path, _ = exercise_material_paths
     original = b"Adjunto original"
@@ -428,14 +429,26 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     legacy_bytes = b"X" * len(original) if altered else original
     legacy.write_bytes(legacy_bytes)
 
-    monkeypatch.setattr(config, "__file__", str(checkout_a / "backend/app/db/config.py"))
-    with TestClient(create_app(), headers=client.headers) as first:
-        assert first.get(path + "/archivo").status_code == (409 if altered else 200)
     checkout_b = tmp_path / "B"
+    if open_b_first:
+        monkeypatch.setenv("DUOSTUDY_LEGACY_MATERIALS_PATH", str(previous))
+    else:
+        monkeypatch.setattr(config, "__file__", str(checkout_a / "backend/app/db/config.py"))
+        with TestClient(create_app(), headers=client.headers) as first:
+            assert first.get(path + "/archivo").status_code == (409 if altered else 200)
+
     monkeypatch.setattr(config, "__file__", str(checkout_b / "backend/app/db/config.py"))
-    with TestClient(create_app(), headers=client.headers) as second:
-        assert second.get(path).json() == metadata.json()
-        download = second.get(path + "/archivo")
+    with TestClient(create_app(), headers=client.headers) as other_checkout:
+        assert other_checkout.get(path).json() == metadata.json()
+        download = other_checkout.get(path + "/archivo")
+        expected = (409 if open_b_first else 404) if altered else 200
+        assert download.status_code == expected
+        if not altered:
+            assert download.content == original
+
+    monkeypatch.delenv("DUOSTUDY_LEGACY_MATERIALS_PATH", raising=False)
+    with TestClient(create_app(), headers=client.headers) as restarted:
+        download = restarted.get(path + "/archivo")
         assert download.status_code == (404 if altered else 200)
         if not altered:
             assert download.content == original

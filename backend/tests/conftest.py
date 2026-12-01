@@ -14,6 +14,7 @@ def isolated_environment(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local_app_data"))
     monkeypatch.setenv("DUOSTUDY_DB_PATH", str(tmp_path / "datos" / "catalogo.sqlite3"))
     monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / "materiales"))
+    monkeypatch.delenv("DUOSTUDY_LEGACY_MATERIALS_PATH", raising=False)
 
 
 @pytest.fixture

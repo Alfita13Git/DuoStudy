@@ -205,3 +205,24 @@ def test_materials_path_rejects_frontend_storage(tmp_path, monkeypatch, relative
     monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / relative))
     with pytest.raises(ValueError, match="fuera del frontend"):
         materials_path()
+
+
+def test_legacy_source_override_is_absolute_private_and_only_for_default_storage(
+    tmp_path, monkeypatch,
+):
+    monkeypatch.delenv("DUOSTUDY_DB_PATH")
+    monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
+    monkeypatch.setattr(config, "__file__", str(tmp_path / "B/backend/app/db/config.py"))
+    default_database = database_path()
+    previous = tmp_path / "A/data/materials"
+    monkeypatch.setenv("DUOSTUDY_LEGACY_MATERIALS_PATH", str(previous))
+    assert config.legacy_materials_path(default_database) == previous
+    assert config.legacy_materials_path(tmp_path / "isolated.sqlite3") is None
+
+    for source in ("relative", str(tmp_path / "B/frontend/public/materials")):
+        monkeypatch.setenv("DUOSTUDY_LEGACY_MATERIALS_PATH", source)
+        with pytest.raises(ValueError):
+            config.legacy_materials_path(default_database)
+
+    monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / "explicit"))
+    assert config.legacy_materials_path(default_database) is None
