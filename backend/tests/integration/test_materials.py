@@ -404,7 +404,7 @@ def test_download_preserves_verified_copy_in_previous_location(
 
 
 @pytest.mark.parametrize("altered", [False, True])
-@pytest.mark.parametrize("first_start", ["A", "B", "B-explicit"])
+@pytest.mark.parametrize("first_start", ["A", "B", "B-other-parent", "B-explicit"])
 def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     client, exercise_material_paths, tmp_path, monkeypatch, altered, first_start,
 ):
@@ -422,7 +422,7 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
         with closing(connect(default_database, autocommit=True)) as target:
             driver.backup(target)
     monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
-    checkout_a = tmp_path / "A"
+    checkout_a = tmp_path / "grupo1" / "A"
     config_file = checkout_a / "backend/app/db/config.py"
     config_file.parent.mkdir(parents=True)
     config_file.touch()
@@ -433,7 +433,9 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     legacy_bytes = b"X" * len(original) if altered else original
     legacy.write_bytes(legacy_bytes)
 
-    checkout_b = tmp_path / "B"
+    group_b = "grupo2" if first_start == "B-other-parent" else "grupo1"
+    checkout_b = tmp_path / group_b / "B"
+    checkout_b.mkdir(parents=True)
     monkeypatch.delenv("DUOSTUDY_LEGACY_MATERIALS_PATH", raising=False)
     if first_start == "B-explicit":
         monkeypatch.setenv("DUOSTUDY_LEGACY_MATERIALS_PATH", str(previous))

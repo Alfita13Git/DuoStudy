@@ -13,7 +13,7 @@ from app.db.config import (
     database_path,
     legacy_materials_path,
     materials_path,
-    sibling_legacy_materials_paths,
+    nearby_legacy_materials_paths,
 )
 from app.db.connection import make_engine
 from app.db.migrations import MIGRATION_HELP, verify_database
@@ -52,7 +52,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             app.state.legacy_materials_path = legacy_materials_path(path)
             legacy = app.state.legacy_materials_path
             recover_legacy_materials(
-                engine, app.state.materials_path, (legacy, *sibling_legacy_materials_paths(legacy)),
+                engine, app.state.materials_path, (legacy, *nearby_legacy_materials_paths(legacy)),
             )
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
             if not token and db_path is None and sys.stdout.isatty():

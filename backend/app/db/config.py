@@ -57,25 +57,37 @@ def legacy_materials_path(db_path: Path) -> Path | None:
         return None
 
 
-def sibling_legacy_materials_paths(legacy_root: Path | None) -> Iterator[Path]:
-    """Find older checkouts next to this one, without following directory links."""
+def _local_subdirectories(parent: Path) -> list[Path]:
+    try:
+        return sorted(
+            path for path in parent.iterdir()
+            if not path.is_symlink() and not path.is_junction() and path.is_dir()
+        )
+    except OSError:
+        return []
+
+
+def nearby_legacy_materials_paths(legacy_root: Path | None) -> Iterator[Path]:
+    """Check sibling checkouts and checkouts in adjacent parent directories."""
     if legacy_root is None or "DUOSTUDY_LEGACY_MATERIALS_PATH" in os.environ:
         return
     checkout = Path(__file__).resolve().parents[3]
-    try:
-        siblings = sorted(checkout.parent.iterdir())
-    except OSError:
-        return
-    for sibling in siblings:
-        if sibling == checkout:
+    parent = checkout.parent
+    candidates = _local_subdirectories(parent)
+    if parent.parent != parent and parent.parent != Path(parent.anchor):
+        for adjacent in _local_subdirectories(parent.parent):
+            if adjacent != parent:
+                candidates.extend(_local_subdirectories(adjacent))
+    for candidate in candidates:
+        if candidate == checkout:
             continue
-        source = sibling / "data" / "materials"
+        source = candidate / "data" / "materials"
         try:
             if (
                 source.resolve() == source
                 and source.is_dir()
-                and (sibling / "backend/app/db/config.py").is_file()
-                and (sibling / "architecture_and_requirements.md").is_file()
+                and (candidate / "backend/app/db/config.py").is_file()
+                and (candidate / "architecture_and_requirements.md").is_file()
             ):
                 yield private_materials_path(source)
         except (OSError, ValueError):
