@@ -197,14 +197,15 @@ function Test-BrowserAcceptance($Phase) {
     $before = (Get-Snapshot) -join $nl
     $controls = (Get-ControlSnapshot) -join $nl
     $runHash = (Get-FileHash -LiteralPath $runPath).Hash
-    $folder = "docs/evidence/$id/$($batch.id)-f$Phase"
+    $validation = [guid]::NewGuid().ToString('N').Substring(0, 12)
+    $folder = "docs/evidence/$id/$($batch.id)-f$Phase-$validation"
     $result = $null
     $generated = @()
     for ($attempt = 0; $attempt -le 1; $attempt++) {
         Assert-PanelRunning
         $relative = "$folder-intento$($attempt + 1)"
         [void][IO.Directory]::CreateDirectory((Join-Path $repo $relative))
-        $trace = Join-Path $logs "$id-navegador-$($batch.id)-$attempt.log"
+        $trace = Join-Path $logs "$id-navegador-$($batch.id)-$validation-$attempt.log"
         $response = Invoke-Logged 'node' @('scripts/auto/aceptacion-ui.mjs', $id, (Join-Path $repo $relative)) $trace
         try {
             if ($response.Code -ne 0) { throw "El verificador salió con $($response.Code)." }
@@ -247,6 +248,7 @@ function Test-BrowserAcceptance($Phase) {
         Save-Run 'en curso' 'Evidencia de navegador registrada.' -Remember
         Stop-Auto 'aceptacion_humana' $uiWaitReason ("Comprueba estos criterios: " + ($result.pendientes -join ' · ') + ". Si se cumplen, usa Aceptar $id.")
     }
+    $journal.uiProductSnapshot = @(Get-BrowserProductSnapshot)
     $journal.ui = 'automatica'
     $journal.uiPhase = $Phase
     $journal.uiSnapshot = @(Get-Snapshot -FrontendOnly)

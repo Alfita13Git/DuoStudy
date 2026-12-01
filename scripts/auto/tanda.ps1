@@ -121,6 +121,10 @@ function Get-AcceptanceSection {
     return ($section -join $nl).Trim()
 }
 
+function Get-BrowserProductSnapshot {
+    Get-Snapshot | Where-Object { $_ -cmatch '^[^ ]{2} (?:backend|frontend)/|^ [^ ] (?:backend|frontend)/' }
+}
+
 function Test-NeedsBrowser($Frontend) {
     $Frontend.Count -gt 0 -or (Test-Path -LiteralPath "frontend/e2e/$id.json" -PathType Leaf) -or
         (Get-AcceptanceSection) -match '(?i)\b(?:navegador|interfaz|teclado|pantalla)\b'
@@ -1045,6 +1049,7 @@ function Invoke-Module {
                             if ($uiMode -eq 'automática' -and $changesBrowserProduct -and ($journal.uiPhase -or (Test-NeedsBrowser $frontend)) -and
                                 ($journal.uiPhase -ne 5 -or $journal.ui -notin @('aceptada', 'automatica') -or
                                 ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl) -or
+                                ($journal.uiProductSnapshot -join $nl) -cne ((Get-BrowserProductSnapshot) -join $nl) -or
                                 $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
                                 Test-BrowserAcceptance 5
                                 $moduleFiles = $moduleFiles + $journal.evidence
