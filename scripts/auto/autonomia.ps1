@@ -240,6 +240,7 @@ function Test-BrowserAcceptance($Phase) {
     if ($result.estado -eq 'fallo') {
         Stop-Auto 'pruebas' "Prueba de navegador fallida tras el reintento. $($result.motivo)" "Revisa $trace y corrige la prueba o el criterio afectado."
     }
+    $journal.uiProductSnapshot = @(Get-BrowserProductSnapshot)
     if ($result.estado -eq 'humana') {
         $journal.ui = 'pendiente'
         $journal.uiPhase = $Phase
@@ -248,7 +249,6 @@ function Test-BrowserAcceptance($Phase) {
         Save-Run 'en curso' 'Evidencia de navegador registrada.' -Remember
         Stop-Auto 'aceptacion_humana' $uiWaitReason ("Comprueba estos criterios: " + ($result.pendientes -join ' · ') + ". Si se cumplen, usa Aceptar $id.")
     }
-    $journal.uiProductSnapshot = @(Get-BrowserProductSnapshot)
     $journal.ui = 'automatica'
     $journal.uiPhase = $Phase
     $journal.uiSnapshot = @(Get-Snapshot -FrontendOnly)
