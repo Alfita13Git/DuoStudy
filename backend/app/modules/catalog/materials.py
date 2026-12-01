@@ -290,8 +290,9 @@ def read_verified_material(path: Path, key: str, size: int) -> bytes:
     return content
 
 
-def recover_legacy_materials(engine: Engine, root: Path, legacy_root: Path | None) -> None:
-    if legacy_root is None or legacy_root == root or not legacy_root.is_dir():
+def recover_legacy_materials(engine: Engine, root: Path, legacy_roots: tuple[Path | None, ...]) -> None:
+    sources = [source for source in legacy_roots if source and source != root and source.is_dir()]
+    if not sources:
         return
     with engine.connect() as connection:
         records = connection.execute(select(MaterialEjercicio.clave, MaterialEjercicio.bytes)).all()
@@ -300,11 +301,14 @@ def recover_legacy_materials(engine: Engine, root: Path, legacy_root: Path | Non
         destination = root / key
         if destination.exists() or destination.is_symlink():
             continue
-        try:
-            content = read_verified_material(legacy_root / key, key, size)
-        except HTTPException as error:
-            if error.status_code == 500:
-                logger.warning("No se pudo leer un adjunto anterior para recuperarlo.", exc_info=True)
+        for source in sources:
+            try:
+                content = read_verified_material(source / key, key, size)
+                break
+            except HTTPException as error:
+                if error.status_code == 500:
+                    logger.warning("No se pudo leer un adjunto anterior para recuperarlo.", exc_info=True)
+        else:
             continue
         try:
             with ExitStack() as cleanup:

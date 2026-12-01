@@ -9,7 +9,12 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from app.db.config import database_path, legacy_materials_path, materials_path
+from app.db.config import (
+    database_path,
+    legacy_materials_path,
+    materials_path,
+    sibling_legacy_materials_paths,
+)
 from app.db.connection import make_engine
 from app.db.migrations import MIGRATION_HELP, verify_database
 from app.modules.catalog.api import router
@@ -45,7 +50,10 @@ def create_app(db_path: Path | None = None) -> FastAPI:
             app.state.engine = engine
             app.state.materials_path = materials_path(path)
             app.state.legacy_materials_path = legacy_materials_path(path)
-            recover_legacy_materials(engine, app.state.materials_path, app.state.legacy_materials_path)
+            legacy = app.state.legacy_materials_path
+            recover_legacy_materials(
+                engine, app.state.materials_path, (legacy, *sibling_legacy_materials_paths(legacy)),
+            )
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
             if not token and db_path is None and sys.stdout.isatty():
                 scope = sha256(str(path).encode("utf-8")).hexdigest()

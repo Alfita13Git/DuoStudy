@@ -404,9 +404,9 @@ def test_download_preserves_verified_copy_in_previous_location(
 
 
 @pytest.mark.parametrize("altered", [False, True])
-@pytest.mark.parametrize("open_b_first", [False, True])
+@pytest.mark.parametrize("first_start", ["A", "B", "B-explicit"])
 def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
-    client, exercise_material_paths, tmp_path, monkeypatch, altered, open_b_first,
+    client, exercise_material_paths, tmp_path, monkeypatch, altered, first_start,
 ):
     path, _ = exercise_material_paths
     original = b"Adjunto original"
@@ -423,6 +423,10 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
             driver.backup(target)
     monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
     checkout_a = tmp_path / "A"
+    config_file = checkout_a / "backend/app/db/config.py"
+    config_file.parent.mkdir(parents=True)
+    config_file.touch()
+    (checkout_a / "architecture_and_requirements.md").touch()
     previous = checkout_a / "data" / "materials"
     previous.mkdir(parents=True)
     legacy = previous / stored.name
@@ -430,10 +434,11 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     legacy.write_bytes(legacy_bytes)
 
     checkout_b = tmp_path / "B"
-    if open_b_first:
+    monkeypatch.delenv("DUOSTUDY_LEGACY_MATERIALS_PATH", raising=False)
+    if first_start == "B-explicit":
         monkeypatch.setenv("DUOSTUDY_LEGACY_MATERIALS_PATH", str(previous))
-    else:
-        monkeypatch.setattr(config, "__file__", str(checkout_a / "backend/app/db/config.py"))
+    elif first_start == "A":
+        monkeypatch.setattr(config, "__file__", str(config_file))
         with TestClient(create_app(), headers=client.headers) as first:
             assert first.get(path + "/archivo").status_code == (409 if altered else 200)
 
@@ -441,12 +446,15 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     with TestClient(create_app(), headers=client.headers) as other_checkout:
         assert other_checkout.get(path).json() == metadata.json()
         download = other_checkout.get(path + "/archivo")
-        expected = (409 if open_b_first else 404) if altered else 200
+        expected = (409 if first_start == "B-explicit" else 404) if altered else 200
         assert download.status_code == expected
         if not altered:
             assert download.content == original
 
     monkeypatch.delenv("DUOSTUDY_LEGACY_MATERIALS_PATH", raising=False)
+    monkeypatch.setattr(
+        config, "__file__", str(tmp_path / "otra-carpeta/C/backend/app/db/config.py"),
+    )
     with TestClient(create_app(), headers=client.headers) as restarted:
         download = restarted.get(path + "/archivo")
         assert download.status_code == (404 if altered else 200)

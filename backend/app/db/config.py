@@ -1,4 +1,5 @@
 import os
+from collections.abc import Iterator
 from pathlib import Path
 
 
@@ -54,3 +55,28 @@ def legacy_materials_path(db_path: Path) -> Path | None:
         return private_materials_path(previous)
     except ValueError:
         return None
+
+
+def sibling_legacy_materials_paths(legacy_root: Path | None) -> Iterator[Path]:
+    """Find older checkouts next to this one, without following directory links."""
+    if legacy_root is None or "DUOSTUDY_LEGACY_MATERIALS_PATH" in os.environ:
+        return
+    checkout = Path(__file__).resolve().parents[3]
+    try:
+        siblings = sorted(checkout.parent.iterdir())
+    except OSError:
+        return
+    for sibling in siblings:
+        if sibling == checkout:
+            continue
+        source = sibling / "data" / "materials"
+        try:
+            if (
+                source.resolve() == source
+                and source.is_dir()
+                and (sibling / "backend/app/db/config.py").is_file()
+                and (sibling / "architecture_and_requirements.md").is_file()
+            ):
+                yield private_materials_path(source)
+        except (OSError, ValueError):
+            continue
