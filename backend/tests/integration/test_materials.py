@@ -1,6 +1,7 @@
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+from pathlib import Path
 from sqlite3 import connect
 from threading import Barrier, Event
 from urllib.parse import quote
@@ -88,6 +89,16 @@ def test_invalid_upload_has_no_effect(client, exercise_material_paths, options):
     root = materials_path()
     assert not root.exists()
     assert not (root.parent / "fuera.txt").exists()
+
+
+@pytest.mark.parametrize("reference", ["\ufeff", " \ufeff\t\ufeff\n"])
+def test_blank_reference_does_not_prevent_valid_retry(client, exercise_material_paths, reference):
+    path, _ = exercise_material_paths
+    assert upload(client, path, data=b"x", reference=reference).status_code == 422
+    assert client.get(path).json() is None
+    assert not materials_path().exists()
+    assert upload(client, path, data=b"x").status_code == 201
+    assert client.get(path).json()["referencia"] == "Capítulo 3"
 
 
 def test_invalid_format_and_body_limit(client, exercise_material_paths):
@@ -403,10 +414,16 @@ def test_download_preserves_verified_copy_in_previous_location(
     assert not client.app.state.materials_path.exists()
 
 
-@pytest.mark.parametrize("altered", [False, True])
-@pytest.mark.parametrize("first_start", ["A", "B", "B-other-parent", "B-explicit"])
+@pytest.mark.parametrize(("altered", "first_start", "denied_probe"), [
+    (altered, first_start, None)
+    for altered in (False, True)
+    for first_start in ("A", "B", "B-other-parent", "B-explicit")
+] + [
+    (False, "B-explicit", "is_dir"),
+    (False, "B-explicit", "exists"),
+])
 def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
-    client, exercise_material_paths, tmp_path, monkeypatch, altered, first_start,
+    client, exercise_material_paths, tmp_path, monkeypatch, altered, first_start, denied_probe,
 ):
     path, _ = exercise_material_paths
     original = b"Adjunto original"
@@ -445,6 +462,24 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
             assert first.get(path + "/archivo").status_code == (409 if altered else 200)
 
     monkeypatch.setattr(config, "__file__", str(checkout_b / "backend/app/db/config.py"))
+    shared = default_database.parent / "materials"
+    if denied_probe:
+        denied_path = previous if denied_probe == "is_dir" else shared / legacy.name
+        original_probe = getattr(Path, denied_probe)
+
+        def probe(candidate, *args, **kwargs):
+            if candidate == denied_path:
+                raise PermissionError("Acceso denegado simulado")
+            return original_probe(candidate, *args, **kwargs)
+
+        with monkeypatch.context() as fault:
+            fault.setattr(Path, denied_probe, probe)
+            with TestClient(create_app(), headers=client.headers) as degraded:
+                assert degraded.get("/asignaturas").status_code == 200
+                assert degraded.get(path).json() == metadata.json()
+        assert not (shared / legacy.name).exists()
+        assert legacy.read_bytes() == original
+
     with TestClient(create_app(), headers=client.headers) as other_checkout:
         assert other_checkout.get(path).json() == metadata.json()
         download = other_checkout.get(path + "/archivo")
@@ -463,7 +498,6 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
         if not altered:
             assert download.content == original
     assert legacy.read_bytes() == legacy_bytes
-    shared = default_database.parent / "materials"
     if altered:
         assert not shared.exists()
     else:

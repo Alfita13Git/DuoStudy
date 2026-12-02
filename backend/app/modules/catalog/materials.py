@@ -1,6 +1,7 @@
 import base64
 import logging
 import os
+import re
 from hashlib import sha256
 from secrets import compare_digest, token_hex
 from contextlib import ExitStack, contextmanager
@@ -108,8 +109,9 @@ def decode_material(body: bytearray) -> tuple[str, str, bytes]:
         or PureWindowsPath(name).is_reserved()
     ):
         raise HTTPException(422, "El nombre del archivo no es válido.")
+    # The form also trims U+FEFF at the edges of the reference.
     reference = upload.referencia.strip()
-    if not reference or "\x00" in reference:
+    if re.fullmatch(r"[\s\ufeff]*", reference) or "\x00" in reference:
         raise HTTPException(422, "La referencia debe contener texto válido.")
     if len(upload.contenido_base64) > MAX_ENCODED_BYTES:
         raise HTTPException(413, TOO_LARGE)
@@ -291,7 +293,15 @@ def read_verified_material(path: Path, key: str, size: int) -> bytes:
 
 
 def recover_legacy_materials(engine: Engine, root: Path, legacy_roots: tuple[Path | None, ...]) -> None:
-    sources = [source for source in legacy_roots if source and source != root and source.is_dir()]
+    sources = []
+    for source in legacy_roots:
+        if source is None or source == root:
+            continue
+        try:
+            if source.is_dir():
+                sources.append(source)
+        except OSError:
+            logger.warning("No se pudo consultar un directorio de materiales anteriores.", exc_info=True)
     if not sources:
         return
     with engine.connect() as connection:
@@ -299,7 +309,11 @@ def recover_legacy_materials(engine: Engine, root: Path, legacy_roots: tuple[Pat
 
     for key, size in records:
         destination = root / key
-        if destination.exists() or destination.is_symlink():
+        try:
+            if destination.exists() or destination.is_symlink():
+                continue
+        except OSError:
+            logger.warning("No se pudo consultar el destino de un adjunto anterior.", exc_info=True)
             continue
         for source in sources:
             try:
