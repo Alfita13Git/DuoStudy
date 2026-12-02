@@ -215,6 +215,8 @@ function Test-CloseLocalResume([string]$Module, $Entry) {
 function Get-CloseEvidence {
     if ($journal.ui -cne 'automatica') { return }
     $files = @($journal.evidence | Where-Object { $_ -cmatch "^docs/evidence/$id/[a-f0-9]{12}-f[35](?:-[a-f0-9]{12})?-intento[12]/[^/]+$" })
+    $committed = @(Invoke-Git ls-tree --name-only -r $run.commit -- "docs/evidence/$id")
+    $files = @($files | Where-Object { $_ -cin $committed })
     $report = $files | Where-Object { $_.EndsWith('/resultado.json') } | Select-Object -Last 1
     if (!$report) { return }
     $directory = $report.Substring(0, $report.LastIndexOf('/') + 1)

@@ -1038,10 +1038,13 @@ function Invoke-Module {
                             Assert-Tests 5
                             $frontend = @(Get-Snapshot -FrontendOnly)
                             if ($uiMode -eq 'manual' -and $frontend.Count -and
-                                ($journal.uiPhase -ne 5 -or $journal.ui -ne 'aceptada')) {
+                                ($journal.uiPhase -ne 5 -or $journal.ui -ne 'aceptada' -or
+                                ($journal.uiSnapshot -join $nl) -cne ($frontend -join $nl) -or
+                                $journal.uiFicha -cne (Get-FileHash -LiteralPath $ficha).Hash)) {
                                 $journal.ui = 'pendiente'
                                 $journal.uiPhase = 5
                                 $journal.uiSnapshot = $frontend
+                                $journal.uiProductSnapshot = @(Get-BrowserProductSnapshot)
                                 $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash
                                 Save-Run 'en curso' $uiWaitReason -Remember
                                 Stop-Auto 'aceptacion_humana' $uiWaitReason "Vuelve a probar en navegador los criterios afectados por la corrección y usa Aceptar $id."
