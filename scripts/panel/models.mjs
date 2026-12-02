@@ -17,6 +17,11 @@ const phasePreferences = [
   ['low', 'Registra la evidencia y cierra el módulo tras las comprobaciones.'],
 ];
 
+function recommendedEffort(model, preferred) {
+  if (!model || model.efforts.includes(preferred)) return preferred;
+  return model.defaultEffort ?? 'default';
+}
+
 function familyVersion(id) {
   const match = /^gpt-(\d+(?:\.\d+)*)-([a-z][a-z0-9-]*)$/iu.exec(id);
   return match ? { family: match[2].toLowerCase(), version: match[1].split('.').map(Number) } : null;
@@ -75,7 +80,7 @@ async function catalogFrom(root, executable) {
         };
       });
     allModels.sort((left, right) => compareVersion(familyVersion(right.id).version, familyVersion(left.id).version));
-    return allModels.length ? { executable, models: [allModels[0]] } : null;
+    return allModels.length ? { executable, models: allModels } : null;
   } catch {
     return null;
   }
@@ -97,9 +102,7 @@ async function readCatalog(root) {
   const [sol] = catalog.models;
   const recommendations = Object.fromEntries(phaseIds.map((phase, index) => {
     const [effort, reason] = phasePreferences[index];
-    const model = sol;
-    const reasoningEffort = model.efforts.includes(effort) ? effort : (model.defaultEffort ?? 'default');
-    return [phase, { model: model.id, reasoningEffort, reason }];
+    return [phase, { model: sol.id, reasoningEffort: recommendedEffort(sol, effort), reason }];
   }));
   const notice = compareVersion(familyVersion(sol?.id)?.version ?? [], [6, 2]) < 0
     ? 'GPT-6.2 Sol no figura en este catálogo. Comprueba la versión de Codex y el acceso de tu cuenta.'
@@ -107,7 +110,7 @@ async function readCatalog(root) {
   return { ...catalog, recommendations, error: null, notice };
 }
 
-function buildExecutionPlan(preferences, catalog) {
+export function buildExecutionPlan(preferences, catalog) {
   if (!solModelPattern.test(preferences.model)) throw new Error('DuoStudy requiere un modelo Sol como respaldo.');
   const [sol] = catalog.models;
   const profiles = Object.fromEntries(phaseIds.map((phase, index) => {
@@ -115,13 +118,11 @@ function buildExecutionPlan(preferences, catalog) {
     if (model !== 'auto' && !solModelPattern.test(model)) {
       throw new Error('DuoStudy requiere un modelo Sol en la fase ' + phase + '.');
     }
-    if (sol && model !== 'auto' && model !== sol.id) {
-      throw new Error('La fase ' + phase + ' debe usar «auto» o el Sol más reciente disponible: ' + sol.id + '.');
-    }
-    const selected = sol?.id ?? (model === 'auto' ? preferences.model : model);
+    const selected = model === 'auto' ? (sol?.id ?? preferences.model) : model;
+    const selectedModel = catalog.models.find(({ id }) => id === selected);
     const effort = reasoningEffort === 'auto'
-      ? (catalog.recommendations[phase]?.reasoningEffort ?? phasePreferences[index][0]) : reasoningEffort;
-    const supported = sol?.efforts ?? ['low', 'medium', 'high', 'xhigh', 'max'];
+      ? recommendedEffort(selectedModel, phasePreferences[index][0]) : reasoningEffort;
+    const supported = selectedModel?.efforts ?? reasoningEfforts;
     if (effort !== 'default' && !supported.includes(effort)) {
       throw new Error('El modelo ' + selected + ' no admite el esfuerzo ' + effort + ' en la fase ' + phase + '.');
     }

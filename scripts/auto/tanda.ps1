@@ -263,14 +263,17 @@ function Assert-Resume {
                 ($paths | Where-Object { $_ -notin $manualScope })) {
                 throw "Cambios ajenos al punto de control en el commit $commit."
             }
-            $run.commit = $commit
             if ($uiMode -eq 'manual' -and @($paths | Where-Object { $_ -clike 'frontend/*' }).Count) {
+                if ($acceptForModule) {
+                    throw "El frontend cambió desde que se solicitó la aceptación. Usa -Modulo $id -ResolverParada para actualizar el candidato."
+                }
                 $journal.ui = 'pendiente'
                 $journal.uiPhase = 5
                 $journal.uiSnapshot = @(Get-Snapshot -FrontendOnly)
                 $journal.uiProductSnapshot = @(Get-BrowserProductSnapshot)
                 $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash
             }
+            $run.commit = $commit
         }
     }
     $exceptions = $operatorFiles
@@ -835,6 +838,14 @@ function Invoke-Module {
         $resumeCorrection = Test-AutoReviewResume $run
         if ($resumeCorrection -and ($journal.correction -cne 'con hallazgos' -or $run.revision -cne 'hallazgos' -or $journal.verified)) {
             Stop-Auto 'alcance' 'El punto de control de la revisión no permite reanudar la corrección.' 'Comprueba el registro y las evidencias de la revisión.'
+        }
+        if ($resolveForModule -and !$autonomous -and $reviewer -eq 'manual' -and
+            $run.parada_dura -in @('hallazgos_persistentes', 'aceptacion_humana') -and $run.fase -eq 5 -and
+            $uiMode -eq 'manual' -and $journal.uiPhase -eq 5 -and $journal.ui -eq 'pendiente') {
+            $journal.head = Invoke-Git rev-parse HEAD
+            if ($run.parada_dura -eq 'aceptacion_humana') { Save-Run 'parado' $uiWaitReason }
+            Show-UIAcceptance
+            Stop-Auto 'aceptacion_humana' $uiWaitReason "Prueba los criterios de $ficha y usa Aceptar $id antes de la revisión manual."
         }
         if (!$resumeCorrection -and $resolveForModule -and $run.parada_dura -in @('revision_desacuerdo', 'hallazgos_persistentes') -and
             ($autonomous -or $reviewer -ne 'manual' -or !(Test-PanelReviewChange))) {

@@ -1,9 +1,105 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, connect, freePort, launch, stop, until } from '../navegador.mjs';
 import { createPreview } from '../../panel/preview.mjs';
+import { buildExecutionPlan } from '../../panel/models.mjs';
+
+if (process.argv[2] === '--regresiones') {
+  const older = { id: 'gpt-6.1-sol', efforts: ['low', 'high'], defaultEffort: 'high' };
+  const latest = { id: 'gpt-6.2-sol', efforts: ['medium'], defaultEffort: 'medium' };
+  const phaseProfiles = Object.fromEntries([1, 2, 3, 4, 5].map(phase =>
+    [phase, { model: 'auto', reasoningEffort: 'auto' }]));
+  phaseProfiles[5] = { model: older.id, reasoningEffort: 'low' };
+  const preferences = { model: older.id, phaseProfiles };
+  const catalog = { executable: 'codex', models: [latest, older] };
+  const plan = buildExecutionPlan(preferences, catalog);
+  assert.deepEqual(plan.profiles[5], phaseProfiles[5]);
+  assert.deepEqual(plan.profiles[1], { model: latest.id, reasoningEffort: 'medium' });
+  phaseProfiles[5].reasoningEffort = 'ultra';
+  assert.throws(() => buildExecutionPlan(preferences, catalog), /no admite el esfuerzo ultra/);
+  for (const models of [[], [latest]]) {
+    const fallback = buildExecutionPlan(preferences, { ...catalog, models });
+    assert.deepEqual(fallback.profiles[5], phaseProfiles[5]);
+    if (!models.length) assert.ok(fallback.warning);
+  }
+
+  const script = String.raw`
+$ErrorActionPreference = 'Stop'
+. ./scripts/auto/autonomia.ps1
+$ast = [Management.Automation.Language.Parser]::ParseFile(
+    (Join-Path (Get-Location) 'scripts/auto/tanda.ps1'), [ref]$null, [ref]$null)
+$names = @('Assert-Resume', 'Test-AutoReviewResume', 'Invoke-Module')
+$functions = $ast.FindAll({ param($node)
+    $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names
+}, $true)
+. ([scriptblock]::Create(($functions.Extent.Text -join [Environment]::NewLine)))
+
+$id = 'M09'
+$ficha = 'docs/modules/M09.md'
+$logs = 'scripts/auto/logs'
+$journalPath = 'prueba-en-memoria'
+$reviewer = $uiMode = 'manual'
+$autonomous = $acceptForModule = $false
+$resolveForModule = $true
+$HastaFase = 5
+$uiWaitReason = 'Prueba en navegador'
+$run = @{ estado = 'parado'; fase = 5; parada_dura = 'hallazgos_persistentes'; pendiente_id = 'anterior'; commit = 'anterior' }
+$batch = @{}
+$fixture = @{ head = 'anterior'; ui = 'aceptada'; uiPhase = 5; correction = 'con hallazgos'; scope = @('frontend/src/ExerciseDetailPage.tsx') }
+$observed = @{ shown = 0; completed = @(); reviewed = $null }
+function Test-Path { $true }
+function Get-Content { $fixture | ConvertTo-Json }
+function Get-OtherManagedRunPaths { }
+function Restore-TandaModule { }
+function git { $global:LASTEXITCODE = 0 }
+function Invoke-Git {
+    switch ($args[0]) {
+        'rev-parse' { 'nuevo' }
+        'rev-list' { if ($args[1] -eq '--reverse') { 'nuevo' } }
+        'show' { 'M09: segunda corrección' }
+        default { throw "Git inesperado: $args" }
+    }
+}
+function Get-CommitPaths { 'frontend/src/ExerciseDetailPage.tsx' }
+function Write-Host { }
+function Assert-PanelRunning { }
+function Assert-PlanAuthorization { }
+function Invoke-DecisionBoundary { }
+function Assert-Decisions { }
+function Show-UIAcceptance { $observed.shown++ }
+function Test-PanelReviewChange { $false }
+function Invoke-Review([switch]$Again) {
+    if (!$Again -or $journal.ui -ne 'aceptada') { throw 'Revisión sin aceptar el candidato.' }
+    $observed.reviewed = $run.commit
+    throw 'Revisión manual pendiente.'
+}
+function Complete-Pending($PendingId) { $observed.completed += $PendingId }
+function Add-Pending($Code) { $Code }
+function Save-Run($State, $Reason, [switch]$Remember) {
+    $run.estado = $State
+    foreach ($key in $journal.Keys) { $fixture[$key] = $journal[$key] }
+}
+function Get-Snapshot([switch]$FrontendOnly) { }
+function Get-BrowserProductSnapshot { }
+
+Invoke-Module
+if ($run.parada_dura -ne 'aceptacion_humana' -or $observed.shown -ne 1 -or
+    $fixture.ui -ne 'pendiente' -or $fixture.head -ne 'nuevo' -or $run.commit -ne 'nuevo' -or $observed.reviewed -or
+    ($observed.completed -join ',') -ne 'anterior') { throw 'No se guardó la aceptación pendiente del nuevo candidato.' }
+$resolveForModule = $false
+$acceptForModule = $true
+Invoke-Module
+if ($run.parada_dura -ne 'ejecucion' -or $fixture.ui -ne 'aceptada' -or $observed.reviewed -ne 'nuevo' -or
+    ($observed.completed -join ',') -ne 'anterior,aceptacion_humana') { throw 'Aceptar no pasó a la revisión del candidato correcto.' }
+`;
+  execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+    { stdio: ['ignore', 'inherit', 'inherit'] });
+  console.log('Regresiones de M09 superadas.');
+  process.exit(0);
+}
 
 const root = process.cwd();
 const evidence = resolve(process.argv[2]);
