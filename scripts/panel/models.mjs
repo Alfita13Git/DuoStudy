@@ -108,22 +108,30 @@ async function readCatalog(root) {
 }
 
 function buildExecutionPlan(preferences, catalog) {
-  if (catalog.error) throw new Error(catalog.error);
   if (!solModelPattern.test(preferences.model)) throw new Error('DuoStudy requiere un modelo Sol como respaldo.');
   const [sol] = catalog.models;
-  const profiles = Object.fromEntries(phaseIds.map(phase => {
+  const profiles = Object.fromEntries(phaseIds.map((phase, index) => {
     const { model, reasoningEffort } = preferences.phaseProfiles[phase];
     if (model !== 'auto' && !solModelPattern.test(model)) {
       throw new Error('DuoStudy requiere un modelo Sol en la fase ' + phase + '.');
     }
-    const selected = sol.id;
-    const effort = reasoningEffort === 'auto' ? catalog.recommendations[phase].reasoningEffort : reasoningEffort;
-    if (effort !== 'default' && !sol.efforts.includes(effort)) {
+    if (sol && model !== 'auto' && model !== sol.id) {
+      throw new Error('La fase ' + phase + ' debe usar «auto» o el Sol más reciente disponible: ' + sol.id + '.');
+    }
+    const selected = sol?.id ?? (model === 'auto' ? preferences.model : model);
+    const effort = reasoningEffort === 'auto'
+      ? (catalog.recommendations[phase]?.reasoningEffort ?? phasePreferences[index][0]) : reasoningEffort;
+    const supported = sol?.efforts ?? ['low', 'medium', 'high', 'xhigh', 'max'];
+    if (effort !== 'default' && !supported.includes(effort)) {
       throw new Error('El modelo ' + selected + ' no admite el esfuerzo ' + effort + ' en la fase ' + phase + '.');
     }
     return [phase, { model: selected, reasoningEffort: effort }];
   }));
-  return { executable: catalog.executable, profiles };
+  return {
+    executable: catalog.executable,
+    profiles,
+    warning: sol ? null : 'Catálogo Sol no disponible. Se usará el Sol guardado en cada fase.',
+  };
 }
 
 export async function resolveCodexExecutable(root) {

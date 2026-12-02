@@ -264,6 +264,13 @@ function Assert-Resume {
                 throw "Cambios ajenos al punto de control en el commit $commit."
             }
             $run.commit = $commit
+            if ($uiMode -eq 'manual' -and @($paths | Where-Object { $_ -clike 'frontend/*' }).Count) {
+                $journal.ui = 'pendiente'
+                $journal.uiPhase = 5
+                $journal.uiSnapshot = @(Get-Snapshot -FrontendOnly)
+                $journal.uiProductSnapshot = @(Get-BrowserProductSnapshot)
+                $journal.uiFicha = (Get-FileHash -LiteralPath $ficha).Hash
+            }
         }
     }
     $exceptions = $operatorFiles
@@ -1265,6 +1272,7 @@ try {
     $modelPlan = $planOutput | ConvertFrom-Json -AsHashtable
     $codexExecutable = $modelPlan.executable
     $phaseProfiles = $modelPlan.profiles
+    if ($modelPlan.warning) { Write-Warning $modelPlan.warning }
     if ($uiMode -cnotin @('manual', 'delegada', 'automática')) { throw '«Aceptación UI» debe ser manual, delegada o automática.' }
     $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
     if (!$reviewPaths.Count -or @($reviewPaths | Where-Object { !$_ -or $_ -match '^/|:|(?:^|/)\.\.(?:/|$)' }).Count) {
