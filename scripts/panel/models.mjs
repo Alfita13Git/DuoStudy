@@ -5,16 +5,16 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-export const modelIdPattern = /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$/u;
+export const solModelPattern = /^gpt-\d+(?:\.\d+)*-sol$/u;
 export const reasoningEfforts = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'];
 export const phaseIds = ['1', '2', '3', '4', '5'];
 
 const phasePreferences = [
-  ['sol', 'medium', 'Comprueba requisitos, alcance y criterios antes de implementar.'],
-  ['sol', 'high', 'Implementa los cambios y verifica las pruebas del módulo.'],
-  ['sol', 'medium', 'Contrasta criterios, pruebas y evidencia de navegador.'],
-  ['astra', 'high', 'Examina contratos, datos, seguridad y regresiones en las revisiones independientes.'],
-  ['sol', 'low', 'Registra la evidencia y cierra el módulo tras las comprobaciones.'],
+  ['medium', 'Comprueba requisitos, alcance y criterios antes de implementar.'],
+  ['medium', 'Implementa los cambios y verifica las pruebas del módulo.'],
+  ['low', 'Contrasta criterios, pruebas y evidencia de navegador.'],
+  ['medium', 'Examina contratos, datos, seguridad y regresiones en las revisiones independientes.'],
+  ['low', 'Registra la evidencia y cierra el módulo tras las comprobaciones.'],
 ];
 
 function familyVersion(id) {
@@ -28,20 +28,6 @@ function compareVersion(left, right) {
     if (order) return order;
   }
   return 0;
-}
-
-function latestModels(models) {
-  const latest = new Map();
-  for (const model of models) {
-    const family = familyVersion(model.id);
-    if (family && (!latest.has(family.family) || compareVersion(family.version, latest.get(family.family).version) > 0)) {
-      latest.set(family.family, { id: model.id, version: family.version });
-    }
-  }
-  return models.filter(({ id }) => {
-    const family = familyVersion(id);
-    return !family || latest.get(family.family).id === id;
-  });
 }
 
 function desktopExecutable() {
@@ -74,7 +60,7 @@ async function catalogFrom(root, executable) {
       cwd: root, encoding: 'utf8', windowsHide: true, timeout: 5000, maxBuffer: 8 * 1024 * 1024,
     });
     const allModels = JSON.parse(stdout).models
-      .filter(({ visibility, slug }) => visibility === 'list' && typeof slug === 'string' && modelIdPattern.test(slug))
+      .filter(({ visibility, slug }) => visibility === 'list' && typeof slug === 'string' && solModelPattern.test(slug))
       .map((model) => {
         const efforts = (model.supported_reasoning_levels ?? []).map(({ effort }) => effort);
         const supported = reasoningEfforts.filter((effort) => efforts.includes(effort));
@@ -88,20 +74,11 @@ async function catalogFrom(root, executable) {
           defaultEffort: supported.includes(model.default_reasoning_level) ? model.default_reasoning_level : null,
         };
       });
-    return allModels.length ? { executable, allModels, models: latestModels(allModels) } : null;
+    allModels.sort((left, right) => compareVersion(familyVersion(right.id).version, familyVersion(left.id).version));
+    return allModels.length ? { executable, models: [allModels[0]] } : null;
   } catch {
     return null;
   }
-}
-
-function findFamily(models, family) {
-  return models.find(({ id }) => familyVersion(id)?.family === family);
-}
-
-function compareCatalogs(left, right) {
-  const versionFor = (catalog, family) => familyVersion(findFamily(catalog.models, family)?.id)?.version ?? [];
-  return compareVersion(versionFor(left, 'sol'), versionFor(right, 'sol')) ||
-    compareVersion(versionFor(left, 'astra'), versionFor(right, 'astra'));
 }
 
 async function readCatalog(root) {
@@ -109,18 +86,18 @@ async function readCatalog(root) {
   const executables = desktop ? [desktop, 'codex'] : ['codex'];
   const detected = (await Promise.all(executables.map(executable => catalogFrom(root, executable)))).filter(Boolean);
   // Keep the selected catalog tied to the executable that produced it.
-  const catalog = detected.sort((left, right) => compareCatalogs(right, left))[0];
+  const catalog = detected.sort((left, right) => compareVersion(familyVersion(right.models[0].id).version, familyVersion(left.models[0].id).version))[0];
   if (!catalog) {
     return {
-      executable: desktop ?? 'codex', allModels: [], models: [], recommendations: {},
-      error: 'No se pudo cargar el catálogo de modelos de Codex. Se conservan los ajustes guardados.',
+      executable: desktop ?? 'codex', models: [], recommendations: {},
+      error: 'No aparece ningún Sol en el catálogo de Codex. Comprueba la instalación y la cuenta.',
       notice: null,
     };
   }
-  const sol = findFamily(catalog.models, 'sol');
+  const [sol] = catalog.models;
   const recommendations = Object.fromEntries(phaseIds.map((phase, index) => {
-    const [family, effort, reason] = phasePreferences[index];
-    const model = findFamily(catalog.models, family) ?? sol ?? catalog.models[0];
+    const [effort, reason] = phasePreferences[index];
+    const model = sol;
     const reasoningEffort = model.efforts.includes(effort) ? effort : (model.defaultEffort ?? 'default');
     return [phase, { model: model.id, reasoningEffort, reason }];
   }));
@@ -130,25 +107,23 @@ async function readCatalog(root) {
   return { ...catalog, recommendations, error: null, notice };
 }
 
-function automaticEffort(phase, model, catalog, fallback) {
-  const choice = catalog.allModels.find(({ id }) => id === model);
-  if (!choice) return model === fallback.model ? fallback.reasoningEffort : 'default';
-  const [, effort] = phasePreferences[Number(phase) - 1];
-  return choice.efforts.includes(effort) ? effort : (choice.defaultEffort ?? 'default');
-}
-
 function buildExecutionPlan(preferences, catalog) {
+  if (catalog.error) throw new Error(catalog.error);
+  if (!solModelPattern.test(preferences.model)) throw new Error('DuoStudy requiere un modelo Sol como respaldo.');
+  const [sol] = catalog.models;
   const profiles = Object.fromEntries(phaseIds.map(phase => {
     const { model, reasoningEffort } = preferences.phaseProfiles[phase];
-    const selected = model === 'auto' ? (catalog.recommendations[phase]?.model ?? preferences.model) : model;
-    const effort = reasoningEffort === 'auto' ? automaticEffort(phase, selected, catalog, preferences) : reasoningEffort;
-    const known = catalog.allModels.find(({ id }) => id === selected);
-    if (known && effort !== 'default' && !known.efforts.includes(effort)) {
+    if (model !== 'auto' && !solModelPattern.test(model)) {
+      throw new Error('DuoStudy requiere un modelo Sol en la fase ' + phase + '.');
+    }
+    const selected = sol.id;
+    const effort = reasoningEffort === 'auto' ? catalog.recommendations[phase].reasoningEffort : reasoningEffort;
+    if (effort !== 'default' && !sol.efforts.includes(effort)) {
       throw new Error('El modelo ' + selected + ' no admite el esfuerzo ' + effort + ' en la fase ' + phase + '.');
     }
     return [phase, { model: selected, reasoningEffort: effort }];
   }));
-  return { executable: catalog.executable, profiles, warning: catalog.error };
+  return { executable: catalog.executable, profiles };
 }
 
 export async function resolveCodexExecutable(root) {

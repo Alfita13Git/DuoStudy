@@ -244,7 +244,7 @@ function Assert-Resume {
         $control = @('docs/tanda.md', 'docs/operacion-autonoma.md',
             'scripts/auto/autonomia.ps1', 'scripts/auto/autonomia-criterios.ps1',
             'scripts/auto/plan-tanda.ps1', 'scripts/auto/tanda.ps1',
-            'scripts/auto/tests/pruebas-cierre.ps1') + $operatorFiles
+            'scripts/auto/tests/pruebas-cierre.ps1', 'scripts/panel/models.mjs', 'scripts/panel/state.mjs') + $operatorFiles
         $manualScope = @($ficha) + $journal.scope
         $manualFix = $run.fase -eq 5 -and !$autonomous -and $reviewer -eq 'manual' -and
             ($journal.correction -eq 'con hallazgos' -or ($resolveForModule -and $run.parada_dura -eq 'revision_desacuerdo'))
@@ -282,6 +282,7 @@ function Assert-Resume {
 
 function Get-CodexArgs($Phase, $OutputPath, $Prompt, [switch]$ReadOnly) {
     $profile = $phaseProfiles[[string]$Phase]
+    if ($profile.model -cnotmatch '^gpt-\d+(?:\.\d+)*-sol$') { throw "La fase $Phase requiere un modelo Sol de Codex." }
     $isReadOnly = $ReadOnly -or $Phase -eq 4
     $sandbox = if ($isReadOnly) { 'read-only' } else { 'workspace-write' }
     $arguments = @('exec', '-C', $repo, '--sandbox', $sandbox, '-m', $profile.model, '-o', $OutputPath)
@@ -1240,33 +1241,27 @@ try {
     }
     if (($fields['Aviso'] ?? 'no') -cnotin @('sí', 'no')) { throw '«Aviso» debe ser sí o no.' }
     if (($fields['Chat de revisión'] ?? 'chatgpt') -cnotin @('chatgpt', 'claude')) { throw '«Chat de revisión» debe ser chatgpt o claude.' }
-    $modelPattern = '^[A-Za-z0-9][A-Za-z0-9._:/-]{0,119}$'
+    $modelPattern = '^gpt-\d+(?:\.\d+)*-sol$'
     $efforts = @('default', 'none', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra')
-    if ($model -ceq 'auto' -or $model -cnotmatch $modelPattern) { throw 'Configura un identificador válido en «Modelo» de docs/tanda.md.' }
+    if ($model -ceq 'auto' -or $model -cnotmatch $modelPattern) { throw 'Configura un modelo Sol en «Modelo» de docs/tanda.md.' }
     if ($effort -cnotin $efforts) { throw '«Esfuerzo» debe ser default, none, minimal, low, medium, high, xhigh, max o ultra.' }
     $phaseProfiles = @{}
-    $hasProfiles = $false
     foreach ($number in (1..5)) {
         $modelKey = "Modelo fase $number"
         $effortKey = "Esfuerzo fase $number"
-        if ($fields.ContainsKey($modelKey) -or $fields.ContainsKey($effortKey)) { $hasProfiles = $true }
         $phaseModel = $fields[$modelKey] ?? $model
         $phaseEffort = $fields[$effortKey] ?? $effort
-        if ($phaseModel -cnotmatch $modelPattern -or $phaseEffort -cnotin ($efforts + 'auto')) {
+        if (($phaseModel -cne 'auto' -and $phaseModel -cnotmatch $modelPattern) -or $phaseEffort -cnotin ($efforts + 'auto')) {
             throw "Modelo o esfuerzo inválido para la fase $number en docs/tanda.md."
         }
         $phaseProfiles[[string]$number] = @{ model = $phaseModel; reasoningEffort = $phaseEffort }
     }
-    $codexExecutable = 'codex'
-    if ($hasProfiles) {
-        $preferences = @{ model = $model; reasoningEffort = $effort; phaseProfiles = $phaseProfiles } | ConvertTo-Json -Depth 4 -Compress
-        $planOutput = $preferences | & node scripts/panel/models.mjs --plan 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar la configuración de Codex. $($planOutput -join $nl)" }
-        $modelPlan = $planOutput | ConvertFrom-Json -AsHashtable
-        $codexExecutable = $modelPlan.executable
-        $phaseProfiles = $modelPlan.profiles
-        if ($modelPlan.warning) { Write-Warning $modelPlan.warning }
-    }
+    $preferences = @{ model = $model; reasoningEffort = $effort; phaseProfiles = $phaseProfiles } | ConvertTo-Json -Depth 4 -Compress
+    $planOutput = $preferences | & node scripts/panel/models.mjs --plan 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "No se pudo preparar la configuración de Codex. $($planOutput -join $nl)" }
+    $modelPlan = $planOutput | ConvertFrom-Json -AsHashtable
+    $codexExecutable = $modelPlan.executable
+    $phaseProfiles = $modelPlan.profiles
     if ($uiMode -cnotin @('manual', 'delegada', 'automática')) { throw '«Aceptación UI» debe ser manual, delegada o automática.' }
     $reviewPaths = @(([string]$fields['Rutas con revisión'] -split ',') | ForEach-Object { $_.Trim().Replace('\', '/') })
     if (!$reviewPaths.Count -or @($reviewPaths | Where-Object { !$_ -or $_ -match '^/|:|(?:^|/)\.\.(?:/|$)' }).Count) {

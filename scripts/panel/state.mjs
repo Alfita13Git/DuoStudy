@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readModuleRows, tableRows } from '../roadmap/data.mjs';
-import { modelIdPattern, phaseIds, reasoningEfforts } from './models.mjs';
+import { phaseIds, reasoningEfforts, solModelPattern } from './models.mjs';
 
 const settingsFile = 'docs/tanda.md';
 const queueFile = 'docs/cola-decisiones.md';
@@ -91,8 +91,8 @@ export function readSettings(root) {
 
 function validateModelProfile(profile, known, catalog, saved, label, allowAuto) {
   const { model, reasoningEffort } = profile;
-  if (typeof model !== 'string' || !modelIdPattern.test(model) || (!allowAuto && model === 'auto')) {
-    throw new PanelError(label + ' requiere un identificador de Codex.');
+  if (typeof model !== 'string' || (!solModelPattern.test(model) && !(allowAuto && model === 'auto'))) {
+    throw new PanelError(label + ' requiere un modelo Sol de Codex.');
   }
   const automatic = allowAuto && reasoningEffort === 'auto';
   if (reasoningEffort !== 'default' && !automatic && !reasoningEfforts.includes(reasoningEffort)) {
