@@ -64,14 +64,17 @@ forzado se conserva en las fichas de aceptación.
 
 Retomar el cierre de M09 con **dos revisiones completas e independientes
 de M09 (f54c670..dcfad68)**, Datos y contratos y Seguridad y regresiones.
-Registrar ambos dictámenes en [docs/reviews/M09.md](docs/reviews/M09.md).
-Consultar allí el OK incremental (7fc745a..dcfad68) y contrastar el candidato
-con la [evidencia de Chromium](docs/evidence/M09/cloud-dcfad68/resultado.json).
-Para reanudar en Windows, reconciliar primero su diario con el punto de
-control y registrar la evidencia por la vía del ejecutor. M10 puede seguir si se aísla
-una parada de M09 según [las dependencias](docs/dependencias-tanda.json).
-En ese caso el primer paso de M10 es redactar su ficha con los criterios
-de aceptación y la identidad de ejercicio ya acordada.
+Los dos intentos con el CLI en Cloud devolvieron 403 antes del dictamen.
+La revisión automática del entorno denegó el acceso a `chatgpt.com`.
+En Windows, usar la copia que conserva `scripts/auto/logs/M09-estado.json`
+y la incidencia 33a603c3af8c. Desde su raíz, ejecutar
+`pwsh -NoProfile -File scripts/auto/tanda.ps1 -Modulo M09 -HastaFase 5 -ResolverParada`.
+El ejecutor debe vincular la evidencia a su diario, guardar ambos dictámenes
+y completar las pruebas finales. [Diagnóstico y reanudación](docs/reviews/M09.md#intento-de-cierre-de-fase-5-en-cloud--2026-12-03)
+
+En Cloud se volvió a verificar la [evidencia de Chromium](docs/evidence/M09/cloud-dcfad68/resultado.json)
+del candidato y su correspondencia con los tres criterios. Sigue vigente
+el OK incremental (7fc745a..dcfad68). El siguiente trabajo se limita a M09.
 
 Comprobaciones del 3 de diciembre en Cloud. Pasaron 159 pruebas de backend,
 la compilación del frontend, la regeneración del roadmap, las regresiones
