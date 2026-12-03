@@ -26,8 +26,9 @@ ejecutado sobre el candidato.
 
 ## Empezar o revisar una tarea
 
-En la app ChatGPT del iPhone, abre **Codex**, elige **Nube**, selecciona
-**DuoStudy** y envía «Continúa con la siguiente tarea de DuoStudy».
+En la app ChatGPT del iPhone, abre **Codex** y elige **Nube**. Busca
+**DuoStudy** en el selector de entornos y envía «Continúa con la
+siguiente tarea de DuoStudy».
 Elige **Sol** si aparece el selector de modelo. Abre esa misma tarea
 para consultar el resultado, archivos, diff y pruebas. Si aparece
 **Crear pull request**, úsalo para revisar la rama frente a main.
@@ -35,6 +36,18 @@ Ejecuta las comprobaciones en la tarea y deja el resultado en la PR.
 Después de revisar y fusionar la PR, una nueva tarea podrá retomar
 el estado publicado. Con el entorno predeterminado, incluye
 `alfita133/DuoStudy` en el primer mensaje y pide que lo prepare.
+
+Una tarea nueva puede empezar desde una instantánea del entorno. Antes de
+leer el punto de control, comprueba los commits recientes mediante
+`git fetch origin main` y, con el árbol limpio, avanza con `git merge --ff-only FETCH_HEAD`.
+Si la rama tiene trabajo propio, revisa su base y conserva ese trabajo.
+
+El 3 de diciembre de 2026 una tarea nueva abrió la instantánea
+(e8618b6), leyó el estado, ejecutó 159 pruebas, compiló el frontend,
+verificó el roadmap, encontró Chromium en /usr/bin/chromium y revirtió
+una edición temporal. Luego trajo los commits nuevos desde GitHub y
+avanzó a main (6588494) con el árbol limpio. Cloud usó Python 3.12.14 y
+Node 22.17.1. La aceptación en Chromium del candidato de M09 queda pendiente.
 
 Prueba reversible para un entorno nuevo:
 

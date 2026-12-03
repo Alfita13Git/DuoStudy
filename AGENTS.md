@@ -12,6 +12,7 @@
 
 ## Continuar en Codex Cloud
 
+- En una tarea nueva de Cloud con el árbol limpio, ejecuta primero git fetch origin main y actualiza con git merge --ff-only FETCH_HEAD. Si estás retomando una tarea con trabajo propio, conserva sus cambios y comprueba su base antes de integrar main.
 - Para «continúa con la siguiente tarea de DuoStudy», empieza en [context.md](context.md#próxima-acción). Contrasta el punto de control con la ficha, las revisiones, Git y el estado en [docs/runs/](docs/runs/). La autorización sigue en [docs/tanda.md](docs/tanda.md).
 - Usa el [flujo de Cloud](docs/codex-cloud.md) y ejecuta desde la raíz el setup cuando falten dependencias y después las comprobaciones. Para cambios de interfaz, verifica también los criterios en un navegador con datos sintéticos.
 - Trabaja desde main actualizada. Al entregar, registra en el mismo cambio qué pasó, qué queda pendiente, el candidato comprobado y el siguiente paso. Para el trabajo desde Cloud, presenta una rama y una pull request privada para revisión del usuario. Mantén el cierre del módulo sujeto a su evidencia y al procedimiento de revisión. La automatización de Windows sigue su flujo local.

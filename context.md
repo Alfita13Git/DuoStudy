@@ -66,7 +66,8 @@ Retomar el cierre de M09 por la **revisión incremental de M09
 [docs/reviews/M09.md](docs/reviews/M09.md). Verifica las causas con
 comprobaciones reproducibles y deja el resultado en ese archivo, con
 rutas relativas y líneas en un campo separado cuando uses el esquema
-estructurado. El paquete de cambios del ejecutor conserva las pruebas
+estructurado. Para ver las rutas cambiadas del candidato completo, ejecuta
+`git diff --name-only f54c670..dcfad68`. El paquete de cambios del ejecutor conserva las pruebas
 de cierre y el control por causa. Registra cualquier evidencia que falte.
 
 El cierre completo exige aceptación de navegador vinculada al candidato
@@ -79,6 +80,7 @@ de aceptación y la identidad de ejercicio ya acordada.
 
 Comprobaciones del 3 de diciembre en Windows: 159 pruebas de backend,
 build de frontend, simulaciones de cierre y cuota, y regresiones de
-arranque de M09. Son comprobaciones del punto de control, que conserva
-pendiente el cierre de M09.
+arranque de M09. La [prueba de Cloud](docs/codex-cloud.md#empezar-o-revisar-una-tarea)
+comprobó el mismo flujo de backend, compilación y roadmap desde el
+repositorio privado. El cierre de M09 sigue pendiente.
 
