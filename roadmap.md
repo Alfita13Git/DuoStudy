@@ -1,8 +1,9 @@
 # DuoStudy — Roadmap por micro-módulos
 
-Actualizado el 2026-12-03. M01–M08 están cerrados. M09 está implementado
-y pendiente de revisión de cierre. M10 está en preparación y es el
-límite autorizado de la tanda.
+Actualizado el 2026-12-03. M01–M08 están cerrados. M09 está implementado,
+con revisión incremental y aceptación en Chromium aprobadas en Cloud.
+Quedan dos revisiones completas de cierre. M10 está en preparación y es
+el límite autorizado de la tanda.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15

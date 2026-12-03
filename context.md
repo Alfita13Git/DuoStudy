@@ -4,8 +4,9 @@
 
 M09, **Adjuntar material local**, está implementado y detenido en fase 5
 (cierre). El último candidato de producto es M09 (dcfad68). El punto de
-control del 2 de diciembre registra que la revisión incremental se detuvo
-por un hallazgo con una ruta inválida (incidencia 33a603c3af8c).
+control de Windows conserva la parada por una ruta inválida (incidencia
+33a603c3af8c). En Cloud, la revisión incremental del candidato obtuvo OK
+y Chromium aprobó sus tres criterios de aceptación el 3 de diciembre.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
 [las revisiones](docs/reviews/M09.md). Hay cambios del ejecutor y del panel
 posteriores al candidato, conservados en el historial.
@@ -61,26 +62,19 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Retomar el cierre de M09 por la **revisión incremental de M09
-(7fc745a..dcfad68)**. Lee los hallazgos del intervalo anterior en
-[docs/reviews/M09.md](docs/reviews/M09.md). Verifica las causas con
-comprobaciones reproducibles y deja el resultado en ese archivo, con
-rutas relativas y líneas en un campo separado cuando uses el esquema
-estructurado. Para ver las rutas cambiadas del candidato completo, ejecuta
-`git diff --name-only f54c670..dcfad68`. El paquete de cambios del ejecutor conserva las pruebas
-de cierre y el control por causa. Registra cualquier evidencia que falte.
-
-El cierre completo exige aceptación de navegador vinculada al candidato
-que se vaya a cerrar y dos revisiones completas OK sobre ese mismo
-candidato, desde la base original (f54c670). Contrasta la evidencia
-existente con el código que pruebas. M10 puede seguir si se aísla
+Retomar el cierre de M09 con **dos revisiones completas e independientes
+de M09 (f54c670..dcfad68)**, Datos y contratos y Seguridad y regresiones.
+Registrar ambos dictámenes en [docs/reviews/M09.md](docs/reviews/M09.md).
+Consultar allí el OK incremental (7fc745a..dcfad68) y contrastar el candidato
+con la [evidencia de Chromium](docs/evidence/M09/cloud-dcfad68/resultado.json).
+Para reanudar en Windows, reconciliar primero su diario con el punto de
+control y registrar la evidencia por la vía del ejecutor. M10 puede seguir si se aísla
 una parada de M09 según [las dependencias](docs/dependencias-tanda.json).
 En ese caso el primer paso de M10 es redactar su ficha con los criterios
 de aceptación y la identidad de ejercicio ya acordada.
 
-Comprobaciones del 3 de diciembre en Windows: 159 pruebas de backend,
-build de frontend, simulaciones de cierre y cuota, y regresiones de
-arranque de M09. La [prueba de Cloud](docs/codex-cloud.md#empezar-o-revisar-una-tarea)
-comprobó el mismo flujo de backend, compilación y roadmap desde el
-repositorio privado. El cierre de M09 sigue pendiente.
+Comprobaciones del 3 de diciembre en Cloud. Pasaron 159 pruebas de backend,
+la compilación del frontend, la regeneración del roadmap, las regresiones
+de M09 y la simulación de cierre. La [ficha de M09](docs/modules/M09.md)
+enlaza el dictamen y las capturas del candidato. El cierre sigue pendiente.
 
