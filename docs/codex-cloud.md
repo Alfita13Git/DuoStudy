@@ -31,9 +31,9 @@ En la app ChatGPT del iPhone, abre **Codex**, elige **Nube**, selecciona
 Elige **Sol** si aparece el selector de modelo. Abre esa misma tarea
 para consultar el resultado, archivos, diff y pruebas. Si aparece
 **Crear pull request**, úsalo para revisar la rama frente a main.
+Ejecuta las comprobaciones en la tarea y deja el resultado en la PR.
 Después de revisar y fusionar la PR, una nueva tarea podrá retomar
-el estado publicado. GitHub Actions ejecuta las mismas comprobaciones
-al abrir una PR o actualizar main. Con el entorno predeterminado, incluye
+el estado publicado. Con el entorno predeterminado, incluye
 `alfita133/DuoStudy` en el primer mensaje y pide que lo prepare.
 
 Prueba reversible para un entorno nuevo:
