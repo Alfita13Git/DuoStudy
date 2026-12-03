@@ -148,6 +148,37 @@ try {
         ($transport.checkpoints -join '|') -cne 'codex-f5-correccion|Transporte recuperado.') {
         throw 'correccion-omite-reintento-de-transporte: no se recuperó la misma corrección.'
     }
+
+    . ./scripts/auto/cuota-tanda.ps1
+    $quota = @{}
+    $transport.calls = $transport.corrections = 0
+    function Wait-ForQuota {
+        if ($transport.calls -in @(1, 2)) {
+            # Reload the persisted checkpoint at each recovery without a transport retry.
+            if (!$quota.requireFull -or $journal.retry -or !$transport.saved) {
+                throw 'No se guardó una espera de cuota independiente del transporte.'
+            }
+            $journal.Clear()
+            $restored = $transport.saved | ConvertFrom-Json -AsHashtable
+            foreach ($key in $restored.Keys) { $journal[$key] = $restored[$key] }
+        }
+    }
+    function Save-Run($State, $Reason, [switch]$Remember) {
+        if ($Remember) { $transport.saved = $journal | ConvertTo-Json -Depth 10 }
+    }
+    function Invoke-Logged($Executable, $OutputPath, $Trace) {
+        $transport.calls++
+        if ($transport.calls -le 2) { return @{ Code = 1; Text = 'ERROR: usage_limit_reached' } }
+        [IO.File]::WriteAllText($OutputPath, 'Corregido')
+        @{ Code = 0 }
+    }
+    $result = Invoke-Codex 5 'Corrección técnica' @('scripts/auto/tanda.ps1') '-correccion'
+    if ($result -cne 'Corregido' -or $transport.calls -ne 3 -or $transport.corrections -ne 1 -or
+        $journal.retry -or $journal.correctionQuotaBase) {
+        throw 'reintento-cuota-consume-intento-correccion: la espera alteró el contador técnico.'
+    }
+    $null = Invoke-Codex 5 'Corrección técnica' @('scripts/auto/tanda.ps1') '-correccion'
+    if ($transport.corrections -ne 2) { throw 'La corrección siguiente debe consumir su propio intento.' }
 } finally {
     Remove-Item -LiteralPath (Join-Path $logs 'M09-f5-correccion.md') -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $testOutput.FullName

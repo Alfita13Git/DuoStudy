@@ -1,6 +1,7 @@
 from base64 import b64encode
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import os
 from pathlib import Path
 from sqlite3 import connect
 from threading import Barrier, Event
@@ -89,6 +90,23 @@ def test_invalid_upload_has_no_effect(client, exercise_material_paths, options):
     root = materials_path()
     assert not root.exists()
     assert not (root.parent / "fuera.txt").exists()
+
+
+def test_oversized_download_name_does_not_block_the_attachment(client, db_path, exercise_material_paths):
+    path, _ = exercise_material_paths
+    oversized = "a" * 20_000 + ".txt"
+    assert upload(client, path, data=b"a", name=oversized).status_code == 422
+    assert client.get(path).json() is None
+    assert upload(client, path, data=b"a").status_code == 201
+
+    # A previous version could already have stored the oversized name.
+    with closing(connect(db_path)) as database, database:
+        database.execute("UPDATE material_ejercicio SET nombre = ?", (oversized,))
+    assert client.get(path).json()["nombre"] == oversized
+    download = client.get(path + "/archivo")
+    assert download.status_code == 200
+    assert download.headers["content-disposition"] == "attachment"
+    assert download.content == b"a"
 
 
 @pytest.mark.parametrize("reference", ["\ufeff", " \ufeff\t\ufeff\n"])
@@ -237,7 +255,10 @@ def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
 
         return sessions.setdefault(scope, token_hex(32))
 
-    monkeypatch.setattr(main, "interactive_material_session", session_for_database)
+    if os.name == "nt":
+        monkeypatch.setattr(main, "interactive_material_session", session_for_database)
+    else:
+        monkeypatch.setenv("HOME", str(db_path.parent))
     with TestClient(create_app()) as local:
         line = capsys.readouterr().out.strip()
         assert "://" not in line
@@ -258,6 +279,15 @@ def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
         restarted.headers["Authorization"] = f"Bearer {token}"
         assert restarted.get(path).status_code == 200
         assert restarted.get(download).content == b"material\x00\xff\r\n"
+
+    if os.name != "nt":
+        directory = db_path.parent / ".duostudy-material-sessions"
+        assert directory.stat().st_mode & 0o077 == 0
+        [credential] = directory.iterdir()
+        assert credential.stat().st_mode & 0o077 == 0
+        credential.chmod(0o644)
+        with TestClient(create_app()) as unsafe:
+            assert unsafe.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_material_paths):

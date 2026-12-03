@@ -2,10 +2,12 @@ import base64
 import logging
 import os
 import re
+import stat
 from hashlib import sha256
 from secrets import compare_digest, token_hex
 from contextlib import ExitStack, contextmanager
 from pathlib import Path, PureWindowsPath
+from tempfile import NamedTemporaryFile
 from typing import BinaryIO, Iterator
 from urllib.parse import quote
 
@@ -18,6 +20,7 @@ from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
 
 MAX_ENCODED_BYTES = 4 * ((MAX_MATERIAL_BYTES + 2) // 3)
 MAX_BODY_BYTES = MAX_ENCODED_BYTES + 128 * 1024
+MAX_ENCODED_FILENAME = 4096
 BODY_TOO_LARGE = "La solicitud del adjunto es demasiado grande. Acorta la referencia e inténtalo de nuevo."
 TOO_LARGE = "El archivo supera el límite de 10 MiB."
 STORAGE_ERROR = "No hemos podido guardar el material. Vuelve a intentarlo."
@@ -25,9 +28,43 @@ READ_ERROR = "No hemos podido leer la copia local del archivo."
 logger = logging.getLogger(__name__)
 
 
+def posix_material_session(path: Path) -> str:
+    def read_session() -> str:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb") as source:
+            info = os.fstat(source.fileno())
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+                raise OSError("La credencial de materiales no es privada.")
+            secret = source.read(33)
+            if len(secret) != 32:
+                raise OSError("La credencial de materiales guardada no es válida.")
+            return secret.hex()
+
+    try:
+        return read_session()
+    except FileNotFoundError:
+        pass
+
+    # Publish only a complete secret, and let concurrent startups keep the first one.
+    with NamedTemporaryFile(dir=path.parent) as pending:
+        if os.fstat(pending.fileno()).st_mode & 0o077:
+            raise OSError("El destino no restringe el acceso a la credencial.")
+        write_bytes(pending, os.urandom(32))
+        try:
+            os.link(pending.name, path)
+        except FileExistsError:
+            pass
+        return read_session()
+
+
 def interactive_material_session(scope: str) -> str:
     if os.name != "nt":
-        return token_hex(32)
+        directory = Path.home() / ".duostudy-material-sessions"
+        directory.mkdir(mode=0o700, exist_ok=True)
+        info = directory.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+            raise OSError("El directorio de credenciales de materiales no es privado.")
+        return posix_material_session(directory / scope)
 
     import ctypes
     from ctypes import wintypes
@@ -108,6 +145,7 @@ def decode_material(body: bytearray) -> tuple[str, str, bytes]:
         not name.strip() or name in {".", ".."} or name.endswith((".", " "))
         or any(char in '<>:"/\\|?*' or ord(char) < 32 or ord(char) == 127 for char in name)
         or PureWindowsPath(name).is_reserved()
+        or len(quote(name, safe="")) > MAX_ENCODED_FILENAME
     ):
         raise HTTPException(422, "El nombre del archivo no es válido.")
     # The form also trims U+FEFF at the edges of the reference.
@@ -353,13 +391,17 @@ def download_material(
     except OSError as error:
         raise HTTPException(500, READ_ERROR) from error
     content = read_verified_material(path, material.clave, material.bytes)
+    encoded_name = quote(material.nombre, safe="")
+    disposition = "attachment"
+    if len(encoded_name) <= MAX_ENCODED_FILENAME:
+        disposition += "; filename*=UTF-8''" + encoded_name
     return Response(
         content,
         media_type="application/octet-stream",
         headers={
             "Cache-Control": "no-store",
             "Cross-Origin-Resource-Policy": "same-origin",
-            "Content-Disposition": "attachment; filename*=UTF-8''" + quote(material.nombre, safe=""),
+            "Content-Disposition": disposition,
             "X-Content-Type-Options": "nosniff",
         },
     )

@@ -430,9 +430,11 @@ function Invoke-CodexOnce($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, 
 
 function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix, [switch]$KeepFrontend) {
     Assert-PanelRunning
+    $technicalCorrection = $autonomous -and $Phase -eq 5 -and $Suffix -ceq '-correccion'
     if ($autonomous -and $Phase -eq 5) {
         Assert-ClosePreflight $Allowed $journal.base
-        if ($Suffix -ceq '-correccion' -and $journal.retry.key -cne "codex-f$Phase$Suffix") {
+        if ($technicalCorrection -and $journal.retry.key -cne "codex-f$Phase$Suffix" -and
+            $journal.correctionQuotaBase -cne $run.commit) {
             Register-CloseCorrectionAttempt @(Get-CloseFindingRecords $run.commit)
             $journal.correctionBase = $run.commit
             Save-Run 'en curso' 'Corrección preparada para los hallazgos abiertos.' -Remember
@@ -483,10 +485,17 @@ function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffi
     try {
         Assert-Process $result "Codex $id fase $Phase" $trace $phaseProfiles[[string]$Phase].model
     } catch {
+        if ($technicalCorrection -and $_.Exception.Data['CodexUsageLimit']) {
+            $journal.correctionQuotaBase = $run.commit
+            Save-Run 'en curso' 'Corrección pendiente por cuota de Codex.' -Remember
+        } elseif ($technicalCorrection) {
+            $journal.correctionQuotaBase = $null
+        }
         if (!$hasProposal -or !($_.Exception.Data['AutoTransient'] -or $_.Exception.Data['CodexUsageLimit'])) { throw }
         if ($_.Exception.Data['CodexUsageLimit']) { $quota.requireFull = $true }
         $batch.events.Add("$id · se conservó una propuesta antes de la interrupción. $trace")
     }
+    if ($technicalCorrection) { $journal.correctionQuotaBase = $null }
     if ($hasProposal) { return '' }
     if (!(Test-Path -LiteralPath $outputFile -PathType Leaf)) { throw "Codex no produjo $outputFile." }
     $milestone = switch ($Phase) {
