@@ -32,8 +32,8 @@ Elige **Sol** si aparece el selector de modelo. Abre esa misma tarea
 para consultar el resultado, archivos, diff y pruebas. Si aparece
 **Crear pull request**, úsalo para revisar la rama frente a main.
 Después de revisar y fusionar la PR, una nueva tarea podrá retomar
-el estado publicado. GitHub Actions ejecuta las mismas comprobaciones al abrir una PR
-o actualizar main. Con el entorno predeterminado, incluye
+el estado publicado. GitHub Actions ejecuta las mismas comprobaciones
+al abrir una PR o actualizar main. Con el entorno predeterminado, incluye
 `alfita133/DuoStudy` en el primer mensaje y pide que lo prepare.
 
 Prueba reversible para un entorno nuevo:
