@@ -16,6 +16,12 @@ M04–M08 se aceptaron por delegación.
 El recorrido de aceptación se puede reproducir con el arranque aislado, la
 parada y el reinicio descritos en la [guía de M03](docs/acceptance/M03.md).
 
+## Continuar en Codex Cloud
+
+Consulta el [estado y la próxima tarea](context.md) y la
+[guía de Codex Cloud](docs/codex-cloud.md) para arrancar desde GitHub y
+ejecutar las comprobaciones en Linux.
+
 ## Ejecutar en Windows / PowerShell
 
 Requisitos comprobados: Node **22.17.1**, npm **11.19.1** y el backend preparado

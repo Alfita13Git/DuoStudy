@@ -15,7 +15,8 @@
     <button type="button" id="local-tab-pendientes" role="tab" aria-controls="local-pendientes" aria-selected="false" tabindex="-1">Pendientes<span id="local-count" class="local-count" hidden></span></button>
   </nav>
 
-  <div class="local-status">
+  <span id="local-status-home" hidden></span>
+  <div id="local-status-toolbar" class="local-status">
     <div class="local-status-main">
       <div class="local-status-copy" role="status">
         <span id="local-job" class="badge badge--pending">Consultando</span>
@@ -23,7 +24,7 @@
       </div>
       <p id="local-last-activity" class="local-note" hidden>Última actividad <time id="local-activity-time"></time></p>
       <div id="local-execution-progress" hidden>
-        <p id="local-execution-percent" class="local-note"></p>
+        <p id="local-execution-percent" class="local-note"><span id="local-execution-module"></span><span id="local-execution-value"></span></p>
         <progress id="local-execution-meter" class="local-meter" aria-labelledby="local-execution-percent" max="100"></progress>
       </div>
     </div>
@@ -38,26 +39,22 @@
   <section id="local-ejecucion" role="tabpanel" aria-labelledby="local-tab-ejecucion" tabindex="0">
     <div class="local-execution">
       <section class="card local-current" aria-labelledby="local-current-title">
-        <div class="local-current-heading">
-          <div>
-            <p id="local-current-label" class="local-label">Módulo actual</p>
-            <h2 id="local-current-title">Consultando la tanda</h2>
-          </div>
-          <span id="local-current-id" class="local-module-tag" hidden></span>
-        </div>
-        <p id="local-current-context" class="local-context" hidden></p>
-        <p id="local-current-activity" class="local-note local-activity" hidden></p>
-        <section id="local-work-log" class="local-activity" aria-label="Actividad de la tanda" hidden>
-          <h3>Actividad de la tanda</h3>
-          <ol id="local-work-events"></ol>
-        </section>
-        <ol id="local-phases" class="local-phases" aria-label="Fases del módulo"></ol>
+        <h2 id="local-current-title">Consultando la tanda</h2>
+        <p id="local-current-context" class="local-note" hidden></p>
+        <span id="local-status-execution" hidden></span>
         <div id="local-current-note" class="local-current-note" hidden>
           <p id="local-current-reason" hidden></p>
+          <p id="local-current-quota" class="local-note" hidden></p>
           <p id="local-current-step" class="local-note" hidden></p>
-          <button id="local-see-pending" type="button" class="local-text-button" hidden>Ver pendientes <span aria-hidden="true">→</span></button>
+          <button id="local-see-pending" type="button" class="local-text-button" hidden>Ver incidencias</button>
         </div>
+        <p id="local-current-activity" class="local-note local-activity" hidden></p>
         <p id="local-codex" class="local-note local-activity" hidden></p>
+        <ol id="local-phases" class="local-phases" aria-label="Fases del módulo"></ol>
+        <details id="local-work-log" class="local-criteria local-activity" hidden>
+          <summary>Actividad de la tanda</summary>
+          <ol id="local-work-events"></ol>
+        </details>
       </section>
 
       <aside class="local-execution-side">
@@ -81,14 +78,13 @@
           </details>
         </section>
         <section class="card local-summary" aria-labelledby="local-summary-title">
-          <p id="local-summary-title" class="local-label">Progreso de la tanda</p>
-          <div class="local-summary-value"><strong id="local-batch-value">—</strong> <span id="local-batch-total"></span></div>
-          <progress id="local-batch-meter" class="local-meter" aria-label="Módulos cerrados en la tanda"></progress>
+          <h3 id="local-summary-title">Módulos cerrados</h3>
+          <p class="local-summary-value"><strong id="local-batch-value">—</strong> <span id="local-batch-total"></span></p>
           <p id="local-batch-note" class="local-note"></p>
         </section>
         <section class="card" id="local-next-module" hidden>
-          <p class="local-label">Siguiente módulo</p>
-          <h3 id="local-next-module-title"></h3>
+          <h3>Siguiente módulo</h3>
+          <p id="local-next-module-title" class="local-note"></p>
           <p id="local-next-module-context" class="local-note"></p>
         </section>
       </aside>
@@ -99,8 +95,8 @@
       <p id="local-finish-message" class="local-note"></p>
       <p id="local-finish-report" class="local-note"></p>
     </section>
-    <section id="local-incidents" aria-label="Incidencias de ejecución" hidden>
-      <h2>Incidencias de ejecución</h2>
+    <section id="local-incidents" aria-labelledby="local-incidents-title" hidden>
+      <h2 id="local-incidents-title" tabindex="-1">Incidencias de ejecución</h2>
       <p id="local-inbox-result" class="local-feedback" role="status" hidden></p>
       <div id="local-pending-list" class="local-inbox"></div>
     </section>

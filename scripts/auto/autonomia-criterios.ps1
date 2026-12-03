@@ -90,7 +90,19 @@ function Format-AutoReviewText([string]$Value) {
 }
 
 function Assert-AutoReviewResult($output, [string]$Lens) {
-    Assert-AutoShape $output @('veredicto', 'comprobado', 'no_comprobado', 'hallazgos') "revisión $($Lens)"
+    $fields = @('veredicto', 'comprobado', 'no_comprobado', 'hallazgos')
+    if ($output -is [System.Collections.IDictionary] -and $output.Contains('evidencias')) {
+        $fields += 'evidencias'
+    }
+    Assert-AutoShape $output $fields "revisión $($Lens)"
+    if ($fields -ccontains 'evidencias') {
+        if ($output.evidencias -isnot [System.Collections.IList]) { throw "Evidencias inválidas de $Lens." }
+        foreach ($evidence in $output.evidencias) {
+            Assert-AutoShape $evidence @('causa', 'comprobacion') "evidencia de $Lens"
+            Assert-AutoString $evidence.causa "causa comprobada de $Lens" 80
+            Assert-AutoString $evidence.comprobacion "comprobación de $Lens"
+        }
+    }
     Assert-AutoString $output.comprobado "cobertura de $($Lens)"
     Assert-AutoString $output.no_comprobado "limitaciones de $($Lens)"
     if ($output.veredicto -isnot [string] -or $output.veredicto -cnotin @('OK', 'hallazgos', 'insuficiente') -or
@@ -100,14 +112,30 @@ function Assert-AutoReviewResult($output, [string]$Lens) {
         throw "Veredicto incompatible con los hallazgos de $($Lens)."
     }
     foreach ($finding in $output.hallazgos) {
-        Assert-AutoShape $finding @('archivo', 'impacto', 'reproduccion') "hallazgo de $($Lens)"
+        $fields = @('archivo', 'impacto', 'reproduccion')
+        if ($finding -is [System.Collections.IDictionary] -and $finding.Contains('causa')) {
+            $fields += @('causa', 'linea')
+            if ($finding.causa -isnot [string] -or $finding.causa -cnotmatch '^[a-z][a-z0-9-]{0,79}$' -or
+                ($null -ne $finding.linea -and ($finding.linea -isnot [ValueType] -or
+                    "$($finding.linea)" -notmatch '^[1-9][0-9]*$'))) {
+                throw "Identificador o línea inválidos para un hallazgo de $($Lens)."
+            }
+        }
+        Assert-AutoShape $finding $fields "hallazgo de $($Lens)"
         Assert-AutoString $finding.archivo "archivo de $($Lens)" 240
-        if ($finding.archivo -match '^[\\/.]|\\|(?:^|/)\.\.(?:/|$)|:(?![0-9]+$)') {
+        if ($finding.archivo -match '^[\\/.]|\\|(?:^|/)\.\.(?:/|$)|:(?![0-9]+$)' -or
+            ($finding.causa -and $finding.archivo.Contains(':'))) {
             throw "El hallazgo de $($Lens) debe indicar una ruta relativa."
         }
         Assert-AutoString $finding.impacto "impacto de $($Lens)"
         Assert-AutoString $finding.reproduccion "reproducción de $($Lens)"
     }
+}
+
+function Get-UnaccountedCloseCauses($Findings, $Review) {
+    $accountedFor = @($Review.evidencias | ForEach-Object { $_.causa }) +
+        @($Review.hallazgos | ForEach-Object { $_.causa })
+    $Findings.causa | Sort-Object -Unique | Where-Object { $_ -cnotin $accountedFor }
 }
 
 function Invoke-AutoReview([string]$Base, [switch]$Delta) {
@@ -130,6 +158,7 @@ function Invoke-AutoReview([string]$Base, [switch]$Delta) {
         }
     }
     $evidence = (Get-CloseEvidence) -join ', '
+    $previousFindings = @(if ($Delta) { Get-CloseFindingRecords $Base })
     $verdicts = foreach ($lens in $lenses.GetEnumerator()) {
         $lensName = switch ($lens.Key) {
             'datos-contratos' { 'Datos y contratos' }
@@ -137,24 +166,40 @@ function Invoke-AutoReview([string]$Base, [switch]$Delta) {
             default { 'Corrección técnica' }
         }
         $output = $record.lenses[$lens.Key]
+        if ($Delta -and $output.veredicto -ceq 'OK' -and @(Get-UnaccountedCloseCauses $previousFindings $output).Count) {
+            $output = $null
+        }
         if (!$output) {
             Write-PanelProgress "Revisión $round en curso · $lensName."
             $instructions = if ($Delta) {
-                "Compara únicamente el cambio nuevo entre los dos commits. Revisa estos hallazgos abiertos:$nl$((Get-CloseFindings $Base | ForEach-Object { Format-CloseFinding $_ }) -join $nl)"
+                @"
+Compara únicamente el cambio nuevo. Conserva exactamente el ID de causa de cada hallazgo que persista, aunque cambie su texto o ubicación. Usa un ID nuevo solo para un fallo distinto.
+Para cada causa anterior, conserva su ID en hallazgos si persiste o aporta en evidencias la prueba, aserción o evidencia reproducible y su resultado en el candidato. Comprueba los resultados. Si falta evidencia, responde insuficiente e indica en no_comprobado qué comprobación falta. Responde OK solo si todas las causas tienen evidencia y no hay hallazgos.
+Hallazgos abiertos:
+$(($previousFindings | ForEach-Object { Format-CloseFinding (Format-CloseFindingRecord $_) }) -join $nl)
+"@
             } else {
-                'Revisa el intervalo completo desde la base del módulo. Evalúa tu perspectiva de forma independiente y evita consultar revisiones anteriores o la otra lente.'
+                'Revisa el intervalo completo desde la base del módulo. Evalúa tu perspectiva de forma independiente y evita consultar revisiones anteriores o la otra lente. El campo evidencias se reserva para la verificación incremental y aquí debe quedar vacío.'
             }
             $prompt = @"
 Revisión $round de $id · $lensName. $($lens.Value)
 Intervalo exacto: $target. $instructions
 Consulta el criterio en $ficha, el guion frontend/e2e/$id.json si existe y la evidencia aplicable: $evidence. Usa git show en los commits indicados. Contrasta las aserciones con el resultado observable. Trabaja en solo lectura.
-Devuelve exclusivamente el objeto del esquema. OK exige evidencia suficiente y ausencia de hallazgos en tu ámbito. Usa hallazgos para fallos reproducibles, e insuficiente si te falta evidencia. Indica qué comprobaste y qué quedó sin comprobar.
+Devuelve exclusivamente el objeto del esquema. Usa en causa un identificador breve y estable del comportamiento que falla, independiente de la redacción, línea o commit. Usa en archivo una ruta relativa con barras / y escribe el número de línea por separado (null si no consta).
+OK exige evidencia suficiente y ausencia de hallazgos en tu ámbito. Usa hallazgos para fallos reproducibles, e insuficiente si te falta evidencia. Indica qué comprobaste y qué quedó sin comprobar.
 "@
             $output = Invoke-WithAutoRetry "review-$key-$($lens.Key)" {
                 Assert-ClosePreflight $closeAllowed $Base -Review
                 Invoke-AutoReadOnly $prompt 'autonomia-revision.schema.json' "review-$id-$key-$($lens.Key)"
             }
             Assert-AutoReviewResult $output $lens.Key
+            if ($Delta -and $output.veredicto -cne 'insuficiente') {
+                $missingCauses = @(Get-UnaccountedCloseCauses $previousFindings $output)
+                if ($missingCauses.Count) {
+                    $output.veredicto = 'insuficiente'
+                    $output.no_comprobado = "Falta comprobar o identificar como persistentes las causas: $($missingCauses -join ', ')."
+                }
+            }
             $record.lenses[$lens.Key] = $output
             Save-Run 'en curso' "Resultado guardado · $lensName." -Remember
         } else {
@@ -171,11 +216,15 @@ Devuelve exclusivamente el objeto del esquema. OK exige evidencia suficiente y a
         ''
         'Comprobado · ' + (Format-AutoReviewText $review.comprobado)
         'Pendiente de comprobar · ' + (Format-AutoReviewText $review.no_comprobado)
+        foreach ($evidence in $review.evidencias) {
+            "Evidencia · $($evidence.causa) · " + (Format-AutoReviewText $evidence.comprobacion)
+        }
         ''
         $number = 0
         foreach ($finding in $review.hallazgos) {
             $number++
-            "$number. " + (Format-AutoReviewText $finding.archivo) + ' · ' + (Format-AutoReviewText $finding.impacto)
+            $location = if ($finding.linea) { "$($finding.archivo):$($finding.linea)" } else { $finding.archivo }
+            "$number. " + (Format-AutoReviewText $location) + ' · ' + (Format-AutoReviewText $finding.impacto)
             '   Reproducción · ' + (Format-AutoReviewText $finding.reproduccion)
         }
         ''
@@ -188,8 +237,13 @@ Devuelve exclusivamente el objeto del esquema. OK exige evidencia suficiente y a
     $record.status = $status
     return @{
         Status = $status
+        Insufficient = $statuses -ccontains 'insuficiente'
         Body = "## Revisión $round de $target$nl$nl" + ($body -join $nl).TrimEnd()
-        Action = if ($statuses -ccontains 'insuficiente') { "Aporta la evidencia que falta en la revisión de $id." }
+        Action = if ($statuses -ccontains 'insuficiente') {
+            $missing = @($verdicts | Where-Object { $_.Review.veredicto -ceq 'insuficiente' } |
+                ForEach-Object { $_.Review.no_comprobado }) -join ' '
+            "Aporta la evidencia que falta en la revisión de $id. $missing"
+        }
             else { "Contrasta los resultados de las dos revisiones independientes de $id." }
     }
 }
@@ -318,32 +372,98 @@ function Format-CloseFinding([string]$Value) {
     $line.Substring(0, 899) + '…'
 }
 
-function Get-CloseFindings([string]$Candidate) {
-    $record = @($journal.reviewRounds.Values | Where-Object {
+function Get-LegacyCloseCause([string]$Path) {
+    $file = $Path -replace ':\d+$', ''
+    $bytes = [Text.Encoding]::UTF8.GetBytes($file)
+    $hash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes)).ToLowerInvariant()
+    "ruta-$($hash.Substring(0, 12))"
+}
+
+function Get-CloseFindingRecords([string]$Candidate) {
+    $record = $journal.reviewRounds.Values | Where-Object {
         $_.candidate -ceq $Candidate -and $_.status -ceq 'hallazgos'
-    } | Sort-Object mode | Select-Object -First 1)
-    if ($record.Count) {
-        foreach ($lens in $record[0].lenses.Values) {
+    } | Sort-Object mode | Select-Object -First 1
+    if ($record) {
+        foreach ($lens in $record.lenses.Values) {
             foreach ($item in $lens.hallazgos) {
-                "- $($item.archivo) · $($item.impacto) · Reproducción: $($item.reproduccion)"
+                @{
+                    archivo = $item.archivo
+                    linea = $item.linea
+                    causa = if ($item.causa) { $item.causa } else { Get-LegacyCloseCause $item.archivo }
+                    impacto = $item.impacto
+                    reproduccion = $item.reproduccion
+                }
             }
         }
         return
     }
     if (!(Test-Path -LiteralPath $reviewRelative -PathType Leaf) -or !$Candidate) { return }
     $matching = $false
+    $finding = $null
     foreach ($line in Get-Content -LiteralPath $reviewRelative) {
-        if ($line -match '^## ') { $matching = $line.EndsWith("..$Candidate", [StringComparison]::Ordinal) }
-        if ($matching -and $line -match '^(?:\d+\. | +Reproducción · )') { $line }
+        if ($line -match '^## ') {
+            if ($finding) { $finding; $finding = $null }
+            $matching = $line.EndsWith("..$Candidate", [StringComparison]::Ordinal)
+        }
+        if (!$matching) { continue }
+        if ($line -match '^\d+\. ([^·]+) · (.+)$') {
+            if ($finding) { $finding }
+            $path = $Matches[1].Trim()
+            $finding = @{ archivo = $path; causa = Get-LegacyCloseCause $path; impacto = $Matches[2]; reproduccion = '' }
+        } elseif ($finding -and $line -match '^ +Reproducción · (.+)$') {
+            $finding.reproduccion = $Matches[1]
+        }
+    }
+    if ($finding) { $finding }
+}
+
+function Format-CloseFindingRecord($Finding) {
+    $path = if ($Finding.linea) { "$($Finding.archivo):$($Finding.linea)" } else { $Finding.archivo }
+    "- [$($Finding.causa)] $path · $($Finding.impacto) · Reproducción: $($Finding.reproduccion)"
+}
+
+function Register-CloseCorrectionAttempt($Findings) {
+    $causes = @($Findings.causa | Sort-Object -Unique)
+    if (!$journal.closeCorrectionAttempts) { $journal.closeCorrectionAttempts = @{} }
+    $exhausted = @($causes | Where-Object { [int]$journal.closeCorrectionAttempts[$_] -ge 2 })
+    if ($exhausted.Count) {
+        $journal.correction = 'con hallazgos'
+        $locations = @($Findings | Where-Object { $_.causa -cin $exhausted } | ForEach-Object { $_.archivo } |
+            Sort-Object -Unique) -join ', '
+        $reason = "Se agotaron dos intentos automáticos en: $($exhausted -join ', ') ($locations)."
+        Stop-Auto 'limite_correcciones' $reason "Revisa las comprobaciones en $reviewRelative. Comprueba la corrección antes de solicitar otra revisión."
+    }
+    foreach ($cause in $causes) {
+        $journal.closeCorrectionAttempts[$cause] = [int]$journal.closeCorrectionAttempts[$cause] + 1
     }
 }
 
-function Get-CloseCorrectionPrompt {
-    $findings = @(Get-CloseFindings $run.commit | ForEach-Object { Format-CloseFinding $_ })
+function Assert-CloseFullReviewEvidence {
+    $base = $journal.correctionBase
+    if ($journal.correction -and (!$base -or $base -ceq $run.commit)) {
+        Stop-ClosePreflight "Falta el intervalo de verificación de la corrección de $id." 'Recupera el candidato anterior registrado antes de repetir la revisión.'
+    }
+    if ($base -and $base -cne $run.commit) {
+        $record = if ($journal.reviewRounds) { $journal.reviewRounds["incremental-$base..$($run.commit)"] }
+        $incremental = $record.lenses.correccion
+        if ($record.status -cne 'OK' -or $incremental.veredicto -cne 'OK' -or
+            @(Get-UnaccountedCloseCauses @(Get-CloseFindingRecords $base) $incremental).Count) {
+            Stop-ClosePreflight "Falta el OK incremental para el candidato de $id." 'Completa la comprobación de los hallazgos y su evidencia para el intervalo exacto.'
+        }
+    }
+    if ($journal.closeTestedCommit -cne $run.commit -or $run.pruebas -cne 'ok') {
+        Assert-Tests 5
+        $journal.closeTestedCommit = $run.commit
+        Save-Run 'en curso' 'Pruebas del candidato completo guardadas.' -Remember
+    }
+}
+
+function Get-CloseCorrectionPrompt($Records) {
+    $findings = @($Records | ForEach-Object { Format-CloseFinding (Format-CloseFindingRecord $_) } | Sort-Object -Unique)
     if (!$findings.Count) {
         Stop-Auto 'formato' "Faltan los hallazgos abiertos del candidato $($run.commit)." "Comprueba el último intervalo de $reviewRelative."
     }
-    $paths = @($findings | ForEach-Object { if ($_ -match '^(?:- |\d+\. )([^·]+)') { $Matches[1].Trim() } } | Sort-Object -Unique)
+    $paths = @($Records.archivo | Sort-Object -Unique)
     $tests = @($journal.scope | Where-Object { $_ -match '(?:/tests?/|/e2e/|\.test\.)' })
     $criteria = Get-AcceptanceSection
     @"
@@ -355,6 +475,6 @@ Pruebas previstas que puedes consultar: $($tests -join ', ').
 Criterios aplicables de $ficha (usa los afectados):
 $criteria
 Fuentes: el intervalo de este candidato en $reviewRelative, los acuerdos aplicables de docs/decisions.md y la evidencia $( (Get-CloseEvidence) -join ', ').
-Corrige solo los hallazgos confirmados, dentro del alcance autorizado en scripts/auto/logs/$id-alcance.txt; añade o ajusta las pruebas del comportamiento afectado. Documenta brevemente qué corregiste y qué descartaste con motivo. Conserva los criterios, context.md y los datos existentes. El ejecutor administra Git, las fichas de ejecución y el cierre.
+Corrige solo los hallazgos confirmados, dentro del alcance autorizado en scripts/auto/logs/$id-alcance.txt. Aplica las decisiones vigentes y señala cualquier decisión de producto pendiente que impida corregir. Para cada ID de causa, añade o identifica una prueba que distinga el fallo del comportamiento correcto y cita su resultado en el informe. Para descartar un hallazgo, demuestra por qué su reproducción no se sostiene. Conserva los criterios, context.md y los datos existentes. El ejecutor administra Git, las fichas de ejecución y el cierre.
 "@
 }

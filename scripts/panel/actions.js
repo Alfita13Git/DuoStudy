@@ -12,6 +12,7 @@
   const settingsForm = get('settings');
   const settingsDialog = get('ajustes');
   const phases = ['Preparar', 'Implementar', 'Aceptar', 'Revisar', 'Cerrar'];
+  const phaseTitles = ['Preparación', 'Implementación', 'Aceptación', 'Revisión', 'Cierre'];
   const reviewStops = new Set(['revision_desacuerdo', 'hallazgos_persistentes']);
   const effortLabels = {
     default: 'Predeterminado', none: 'Ninguno', minimal: 'Mínimo', low: 'Bajo',
@@ -60,6 +61,9 @@
       item.tabIndex = selected ? 0 : -1;
       document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
     }
+    const anchor = get(tab.id === 'local-tab-ejecucion' ? 'status-execution' : 'status-home');
+    const toolbar = get('status-toolbar');
+    if (anchor.nextElementSibling !== toolbar) anchor.after(toolbar);
     if (focus) tab.focus();
     try { sessionStorage.setItem('duostudy-panel-view', tab.id); } catch {}
   }
@@ -278,8 +282,9 @@
       const nextRead = running ? dateTime(quota.nextCheck) : '';
       setText(get('next'), label + (nextRead ? ' · Próxima lectura ' + nextRead : ''));
       reason = quota.reason;
-      nextStep = 'Pulsa Continuar para reanudar si Codex confirma más del ' + fiveHourMinimum +
-        ' % de 5 h y más del ' + weeklyMinimum + ' % semanal.';
+      nextStep = (nextRead ? 'Próxima lectura ' + nextRead + '. ' : '') +
+        'Puedes continuar cuando quede más del ' + fiveHourMinimum + ' % en 5 h y más del ' +
+        weeklyMinimum + ' % semanal.';
     } else if (waiting) {
       setPill('En espera', 'paused');
       const nextCheck = dateTime(waiting.hasta);
@@ -326,32 +331,40 @@
     get('last-activity').hidden = !activityText;
     get('activity-time').dateTime = activityText ? new Date(activity).toISOString() : '';
     setText(get('activity-time'), activityText);
-    setText(get('current-label'), module ? running ? 'Módulo actual' : 'Punto de control' : 'Estado de la tanda');
-    setText(get('current-title'), module?.title || (startError ? 'Error al iniciar' : running
-      ? 'Buscando el siguiente paso' : needsAttention ? 'Tanda detenida' : 'Tanda completada'));
-    showText('current-id', module?.id);
-    showText('current-context', summary(module));
-    showText('current-activity', running ? execution?.message : '');
+    setText(get('current-title'), module ? [module.id, phaseTitles[phase - 1]].filter(Boolean).join(' · ')
+      : startError ? 'Error al iniciar' : running ? 'Buscando el siguiente paso'
+        : needsAttention ? 'Tanda detenida' : 'Tanda completada');
+    showText('current-context', module?.title);
+    get('status-toolbar').dataset.compact = String(Boolean(module && !startError && !weeklyLimit &&
+      (quotaWaiting || (running && !waiting) || needsAttention)));
+    showText('current-activity', running && !quotaWaiting && !waiting ? execution?.message : '');
     const tracking = Boolean(module && phase);
     const percent = tracking && execution?.moduleId === module.id && Number.isInteger(execution.percent)
       ? execution.percent : tracking ? (phase - 1) * 20 : null;
     get('execution-progress').hidden = percent === null;
     if (percent !== null) {
       setMeter('execution-meter', 100, percent);
-      setText(get('execution-percent'), module.id + ' · ' + percent + ' % por hitos');
+      setText(get('execution-module'), module.id + ' · ');
+      setText(get('execution-value'), percent + ' % por hitos');
     }
+    const remaining = quotaWaiting || weeklyLimit ? [
+      [quota.fiveHour?.remaining, 'en 5 h'], [quota.weekly?.remaining, 'esta semana'],
+    ].filter(([value]) => Number.isFinite(value))
+      .map(([value, period]) => percentFormatter.format(value / 100) + ' ' + period).join(' · ') : '';
     const work = (execution?.moduleId === module?.id ? execution?.events : null) || [];
     const latestWork = work.length ? work : (execution?.message && activity ? [{ message: execution.message, at: activity }] : []);
     get('work-log').hidden = !latestWork.length;
     replaceRows('work-events', latestWork, event => node('li', 'local-note',
       [dateTime(event.at, activityDateFormatter), event.message].filter(Boolean).join(' · ')));
     showText('codex', job?.desktop?.message);
-    get('current-note').hidden = !(reason || nextStep || showInbox);
+    get('current-note').hidden = !(reason || remaining || nextStep || showInbox);
     showText('current-reason', reason);
+    showText('current-quota', remaining);
     showText('current-step', nextStep);
     get('see-pending').hidden = !showInbox;
-    get('see-pending').dataset.target = decisionBlocked ? 'decisions' : 'incidents';
-    setText(get('see-pending'), decisionBlocked ? 'Ver decisiones' : 'Ver incidencias');
+    const destination = decisionBlocked ? 'decisions' : blocker ? 'incidents' : 'progress';
+    get('see-pending').dataset.target = destination;
+    setText(get('see-pending'), { decisions: 'Ver decisiones', incidents: 'Ver incidencias', progress: 'Ver progreso' }[destination]);
     replaceRows('phases', module ? phases.map((title, index) => {
       const step = index + 1;
       if (step < phase) return { phase: step, title, label: 'Completada', kind: 'done' };
@@ -364,11 +377,10 @@
     }) : [], buildPhaseRow);
 
     setText(get('batch-value'), String(done));
-    setText(get('batch-total'), 'de ' + batch.length + ' cerrados');
+    setText(get('batch-total'), 'de ' + batch.length);
     const held = batch.filter(({ id }) => blockedModule(id)).length;
     setText(get('batch-note'), 'Límite autorizado · ' + state.settings.limit +
       (held ? ' · ' + held + (held === 1 ? ' módulo bloqueado' : ' módulos bloqueados') : ''));
-    setMeter('batch-meter', batch.length, done);
     const next = module && batch.find(({ id }) => id !== module.id && state.runs[id]?.estado !== 'hecho' && !blockedModule(id));
     get('next-module').hidden = !next;
     setText(get('next-module-title'), next ? next.id + ' · ' + next.title : '');
@@ -420,9 +432,9 @@
     }
     const nextCheck = dateTime(quota.nextCheck);
     const checked = dateTime(quota.checkedAt);
-    showText('quota-reason', quota.reason);
+    showText('quota-reason', quota.reason === get('current-reason').textContent ? '' : quota.reason);
     showText('quota-checked', checked && 'Última lectura · ' + checked);
-    showText('quota-next', nextCheck && 'Próxima lectura · ' + nextCheck);
+    showText('quota-next', nextCheck && !autoWaiting() ? 'Próxima lectura · ' + nextCheck : '');
     const { nextStep, tests, review } = quota.checkpoint || {};
     get('quota-checkpoint').hidden = !(nextStep || tests || review);
     showText('quota-step', nextStep && 'Siguiente paso · ' + nextStep);
@@ -658,7 +670,8 @@
       confirmation = undefined;
       showText('feedback', '');
     }
-    const result = finished && !confirmation && job.message ? 'Último intento para ' + job.id + ' · ' + job.message : '';
+    const result = finished && !confirmation && job.message && job.message !== get('current-reason').textContent
+      ? 'Último intento para ' + job.id + ' · ' + job.message : '';
     showText('inbox-result', result);
     get('inbox-result').classList.toggle('local-error', Boolean(result && job.exitCode));
     const decisions = state.decisions.filter(entry => entry.state === 'pendiente');
@@ -789,7 +802,9 @@
     const label = { completada: 'Tanda completada', 'pausa solicitada': 'Tanda pausada',
       interrumpida: 'Tanda interrumpida' }[job.status] || 'Tanda detenida';
     setText(get('finish-title'), label);
-    showText('finish-message', job.message);
+    const repeatsReason = Boolean(job.message && job.message === get('current-reason').textContent);
+    get('finish').hidden = repeatsReason && !job.report;
+    showText('finish-message', repeatsReason ? '' : job.message);
     showText('finish-report', job.report);
     if (lastFinishedJob === job.uuid) return;
     lastFinishedJob = job.uuid;
@@ -830,8 +845,10 @@
   get('start').addEventListener('click', () => act('start', {}));
   get('stop').addEventListener('click', () => act('stop', {}));
   get('see-pending').addEventListener('click', () => {
-    if (get('see-pending').dataset.target === 'decisions') openInbox();
-    else get('incidents').scrollIntoView({ block: 'start' });
+    const target = get('see-pending').dataset.target;
+    if (target === 'decisions') openInbox();
+    else if (target === 'progress') selectTab(get('tab-progreso'), true);
+    else get('incidents-title').focus();
   });
   get('settings-open').addEventListener('click', openSettings);
   get('settings-close').addEventListener('click', () => settingsDialog.close());
@@ -858,10 +875,9 @@
     });
   });
 
-  try {
-    const previous = tabs.find(tab => tab.id === sessionStorage.getItem('duostudy-panel-view'));
-    if (previous) selectTab(previous);
-  } catch {}
+  let previous;
+  try { previous = tabs.find(tab => tab.id === sessionStorage.getItem('duostudy-panel-view')); } catch {}
+  selectTab(previous || get('tab-ejecucion'));
   root.hidden = false;
   refresh();
   const canRefresh = () => !pendingAction || pendingAction === 'start';

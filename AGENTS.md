@@ -10,6 +10,13 @@
 - Stack aprobado para M01–M03: Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest para backend; React, TypeScript y Vite para frontend de M02/M03. Las demás tecnologías conservan su estado P.
 - Historial de autorizaciones (las restricciones previas se leen en su fecha, no como estado vigente): Encargo inicial: preparar sin implementar ni publicar. Actualización autorizada el 2026-11-12: preparación aprobada e implementación exclusiva de M01 con Python 3.12, FastAPI, SQLite, SQLAlchemy, Alembic y pytest. El resto de tecnologías conserva su estado P. La restricción inicial de no avanzar a M02 quedó sustituida por la autorización posterior: M01 aceptado y cerrado en `5c0f161`; M02 autorizado con React, TypeScript y Vite, retomado el 2026-11-15. Implementar solo pantalla de listado/creación/selección, estados y validación. No publicar, avanzar a M03 ni hacer commit de M02 hasta su aceptación.
 
+## Continuar en Codex Cloud
+
+- Para «continúa con la siguiente tarea de DuoStudy», empieza en [context.md](context.md#próxima-acción). Contrasta el punto de control con la ficha, las revisiones, Git y el estado en [docs/runs/](docs/runs/). La autorización sigue en [docs/tanda.md](docs/tanda.md).
+- Usa el [flujo de Cloud](docs/codex-cloud.md) y ejecuta desde la raíz el setup cuando falten dependencias y después las comprobaciones. Para cambios de interfaz, verifica también los criterios en un navegador con datos sintéticos.
+- Trabaja desde main actualizada. Al entregar, registra en el mismo cambio qué pasó, qué queda pendiente, el candidato comprobado y el siguiente paso. Para el trabajo desde Cloud, presenta una rama y una pull request privada para revisión del usuario. Mantén el cierre del módulo sujeto a su evidencia y al procedimiento de revisión. La automatización de Windows sigue su flujo local.
+- Usa Sol para las tareas de DuoStudy. Los registros de cuota, el panel interactivo y el diario de reanudación del ejecutor pertenecen a la sesión de Windows. En Cloud continúa el módulo desde el punto de control versionado.
+
 ## Entregas por micro-módulos
 
 - Antes de programar, preparar o revisar `docs/modules/Mxx.md`: resultado, requisitos, archivos previstos, aceptación, pruebas, decisiones y exclusiones.
@@ -110,7 +117,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 ## Autorizaciones permanentes
 
 - Implementar los módulos del roadmap dentro del límite autorizado en [docs/tanda.md](docs/tanda.md). La aceptación es delegada salvo cuando se exige la aceptación manual en navegador. Ese fichero es la única fuente de autorización de tanda.
-- Commit local por módulo aceptado, con mensaje «Mxx: …». Sin push ni publicación.
+- Commit local por módulo aceptado, con mensaje «Mxx: …». El ejecutor de Windows conserva el flujo local. Usa la pull request para entregas iniciadas en Cloud según la sección anterior.
 - Con «Autónomo: no», adoptar la recomendación reversible, marcarla «provisional» en `docs/decisions.md` y seguir.
 - Consultar al usuario solo por una regla clave del flujo principal de estudio todavía abierta, con dos o tres alternativas viables que cambien cómo estudia. Aplicar los acuerdos existentes. Resolver los detalles técnicos dentro del alcance y registrar las incidencias fuera de alcance en Ejecución.
 - La cuota restante se consulta en Codex. Con 5 h al 3 % o menos, guarda el punto de control y espera hasta confirmar el 100 % y más del 1 % semanal para reanudar automáticamente. **Continuar** reanuda desde el punto guardado con una lectura nueva que confirme más del 3 % en 5 h y más del 1 % semanal. Al 1 % semanal o menos termina el ciclo y exige reanudación manual. El límite semanal tiene prioridad. Ante lectura incompleta, conserva el punto de control y consulta de nuevo antes de invocar IA. Los fallos de transporte mantienen su política de reintentos.
@@ -123,7 +130,7 @@ Los módulos posteriores y los commits requieren autorización expresa.
 - Consulta [docs/tanda.md](docs/tanda.md) y la [operación de la tanda autónoma](docs/operacion-autonoma.md). Registra los cambios de configuración de la tanda en un commit local.
 - Con «Autónomo: sí», usa una propuesta estructurada con un identificador estable por requisito. Solo el ejecutor escribe la cola y el registro. Solo la categoría `flujo-principal` abre una consulta. Registra las soluciones técnicas y compruébalas con pruebas. Continúa las tareas independientes cuando una alternativa esté pendiente.
 - Con «Aceptación UI: automática», incluye un guion por criterio según [frontend/e2e/README.md](frontend/e2e/README.md). El ejecutor prueba el candidato y guarda evidencia. Los criterios pendientes quedan en la bandeja.
-- En modo autónomo cierra solo tras dos revisiones independientes OK. Si ambas detectan hallazgos técnicos, corrige, prueba y solicita dos revisiones nuevas del candidato actualizado. Repite mientras la corrección produzca cambios comprobables. Conserva las paradas por desacuerdo, cambios fuera de alcance o decisiones reservadas. Avanza solo por trabajos autorizados cuyas dependencias estén cerradas y cuyo árbol sea seguro.
+- En modo autónomo cierra solo tras dos revisiones independientes OK. Si ambas detectan hallazgos técnicos, registra cada causa, corrige y prueba el candidato. Exige evidencia de cada causa y OK incremental del intervalo exacto antes de solicitar dos revisiones completas nuevas. Limita la corrección automática a dos intentos por causa, incluso al reanudar. Conserva las paradas por desacuerdo, cambios fuera de alcance o decisiones reservadas. Avanza solo por trabajos autorizados cuyas dependencias estén cerradas y cuyo árbol sea seguro.
 - Comprueba el plan con `pwsh -File scripts/auto/tanda.ps1 -Simulacro`.
 - Ejecuta `pwsh -File scripts/auto/tanda.ps1`. Puedes limitar el recorrido con `-Modulo Mxx` y `-HastaFase N`. Codex usa los perfiles por fase de la tanda. `auto` toma la recomendación del catálogo y `default` usa el esfuerzo predeterminado del modelo. `Modelo` y `Esfuerzo` se conservan como respaldo.
 - Con `Aceptación UI: manual`, la tanda pausa los cambios de `frontend/` tras la fase 2. Prueba en navegador los criterios que muestra el ejecutor y, si se cumplen, reanuda en fase 3 con `pwsh -File scripts/auto/tanda.ps1 -Aceptar Mxx`. Con `delegada`, Codex comprueba esos criterios.

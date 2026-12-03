@@ -1,0 +1,14 @@
+{
+  "fase": 1,
+  "estado": "parado",
+  "motivo": "El árbol actual tiene cambios ajenos al estacionado.",
+  "commit": null,
+  "pruebas": "sin ejecutar",
+  "revision": "no aplica",
+  "revision_forzada": false,
+  "actualizado": "2026-11-28T15:21:40.7193166+01:00",
+  "decision_ids": [],
+  "parada_dura": "alcance",
+  "pendiente_id": "3a4d058adbf9",
+  "reintento": null
+}

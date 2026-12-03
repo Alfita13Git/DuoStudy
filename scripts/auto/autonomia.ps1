@@ -149,6 +149,25 @@ function Invoke-WithAutoRetry($Key, [scriptblock]$Operation) {
     }
 }
 
+function Save-CloseUsage([string]$Step, [int]$Phase, $Result) {
+    $usage = [regex]::Match($Result.Text, '(?im)^tokens used[ \t]*\r?\n[ \t]*([0-9][0-9., ]*)[ \t]*\r?$')
+    $profile = $phaseProfiles[[string]$Phase]
+    $entry = @{
+        fecha = [DateTimeOffset]::Now.ToString('o')
+        paso = $Step
+        candidato = $run.commit
+        modelo = $profile.model
+        esfuerzo = $profile.reasoningEffort
+        salida = $Result.Code
+        tokens_cli = if ($usage.Success) { [long]($usage.Groups[1].Value -replace '[^0-9]', '') } else { $null }
+    }
+    try {
+        Add-Content -LiteralPath (Join-Path $logs "$id-f5-consumo.jsonl") -Encoding utf8 -Value ($entry | ConvertTo-Json -Compress)
+    } catch {
+        Write-Verbose "No se pudo guardar el consumo de $Step."
+    }
+}
+
 function Invoke-AutoReadOnly($Prompt, $SchemaName, $Key) {
     $cache = Get-QuotaReadCachePath $Key $Prompt $SchemaName
     if ($cache -and (Test-Path -LiteralPath $cache -PathType Leaf)) {
@@ -175,6 +194,7 @@ function Invoke-AutoReadOnlyAttempt($Prompt, $SchemaName, $Key) {
         Assert-ClosePreflight $closeAllowed $Matches[1] -Review
     }
     $result = Invoke-Logged $codexExecutable $arguments $trace
+    if ($run.fase -eq 5 -and $Key -clike 'review-*') { Save-CloseUsage $Key $profilePhase $result }
     if ($tree -cne ((Get-Snapshot) -join $nl) -or $controls -cne ((Get-ControlSnapshot) -join $nl) -or
         !(Test-Path -LiteralPath $runPath) -or (Get-FileHash -LiteralPath $runPath).Hash -cne $runHash) {
         Stop-Auto 'alcance' 'Una sesión de solo lectura alteró el punto de control.' 'Inspecciona Git y los registros antes de reanudar.'
@@ -186,6 +206,23 @@ function Invoke-AutoReadOnlyAttempt($Prompt, $SchemaName, $Key) {
         $parsed = ConvertFrom-Json -InputObject $raw -AsHashtable
     } catch {
         Stop-Auto 'formato' "Respuesta estructurada inválida de $Key." "Revisa la sesión en $trace y confirma la resolución."
+    }
+    if ($SchemaName -ceq 'autonomia-revision.schema.json') {
+        try {
+            foreach ($finding in $parsed.hallazgos) {
+                if ($finding.archivo -isnot [string] -or !$finding.causa) { continue }
+                $finding.archivo = $finding.archivo.Replace('\', '/') -creplace '^\./', ''
+                if ($finding.archivo -cmatch '^([^:]+):([1-9][0-9]{0,8})$' -and
+                    ($null -eq $finding.linea -or $finding.linea -eq [int]$Matches[2])) {
+                    $finding.archivo = $Matches[1]
+                    $finding.linea = [int]$Matches[2]
+                }
+            }
+            Assert-AutoReviewResult $parsed $Key
+            $raw = $parsed | ConvertTo-Json -Depth 10
+        } catch {
+            Stop-Auto 'formato' $_.Exception.Message "La respuesta y la traza se conservan en $folder."
+        }
     }
     if ($cache) { Write-Text $cache $raw }
     Remove-Item -LiteralPath $output, $trace

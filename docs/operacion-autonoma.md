@@ -25,6 +25,10 @@ En Windows puedes guardar [duostudy.localhost](http://duostudy.localhost/) como 
 
 **Ajustes** abre una ventana con el modelo y el esfuerzo recomendados para cada fase según el catálogo de Codex. Los valores `Modelo fase N: auto` y `Esfuerzo fase N: auto` usan la recomendación vigente al lanzar. Si el catálogo no responde, se conservan los valores base configurados. Los cambios de ajustes se aplican desde el siguiente lanzamiento.
 
+El [flujo de Codex Cloud](codex-cloud.md) comparte la documentación
+versionada con el panel. El diario de ejecución, la bandeja local y
+las respuestas aún pendientes de aplicar pertenecen al equipo Windows.
+
 ## Cuota de Codex
 
 Los porcentajes indican cuota restante de la cuenta utilizada por la CLI. Con un 3 % o menos en la ventana de cinco horas, la tanda guarda el módulo, la fase, las pruebas, la revisión, los cambios y el siguiente paso. Reanuda automáticamente al verificar el 100 % de esa ventana y más del 1 % semanal. **Continuar** pide una lectura nueva y reanuda desde el mismo punto si confirma más del 3 % en 5 h y más del 1 % semanal, aunque la ventana de cinco horas todavía no esté al 100 %. Con un 1 % o menos semanal, la tanda guarda el mismo punto de control y termina el ciclo automático. El límite semanal tiene prioridad. Si la cuota no se puede verificar, el ejecutor conserva el punto de control y vuelve a consultar antes de lanzar IA.
@@ -53,9 +57,11 @@ Cada lanzamiento efectivo añade un bloque a `docs/informes/tanda-AAAA-MM-DD.md`
 Los dictámenes automáticos pueden compartir puntos ciegos por usar el mismo modelo. Los escenarios de navegador comprueban efectos declarados en Chromium y pueden omitir casos nuevos. Git y los registros de control comprueban cambios observables en el repositorio. Los procesos de escritura dependen además del sandbox local.
 
 
-La corrección recibe los hallazgos del candidato, sus rutas y pruebas, los criterios de la ficha y referencias concretas. Tras probar la corrección, una revisión de solo lectura examina el intervalo entre el candidato anterior y el nuevo. Si quedan hallazgos, la corrección continúa desde ese intervalo. Para cerrar, son obligatorios dos OK independientes sobre el mismo candidato completo, desde la base original del módulo. Las lentes son Datos y contratos y Seguridad y regresiones. Los resultados se guardan por intervalo, candidato y lente. Una reanudación reutiliza los resultados ya guardados para ese mismo intervalo, incluido el primer OK si se detuvo antes del segundo.
+La corrección recibe los hallazgos del candidato, sus rutas y pruebas, los criterios de la ficha y referencias concretas. Tras probar la corrección, una revisión de solo lectura examina el intervalo entre el candidato anterior y el nuevo. Cada causa dispone de dos intentos automáticos en total. El contador se guarda en el punto de control justo antes de iniciar la corrección y sigue vigente al reanudar. Si falta evidencia, se registra la comprobación pendiente y se detiene la revisión. Para resolver estas paradas, incorpora al árbol de trabajo la corrección o la prueba dentro del alcance y después confirma. Se verifica el nuevo candidato con pruebas y dos revisiones independientes. Para examinar el candidato completo corregido se exige que las pruebas del candidato hayan pasado y que la revisión incremental del intervalo exacto acredite cada causa abierta. Para cerrar, son obligatorios dos OK independientes sobre el mismo candidato completo, desde la base original del módulo. Las lentes son Datos y contratos y Seguridad y regresiones. Los resultados se guardan por intervalo, candidato y lente. Una reanudación reutiliza los resultados ya guardados para ese mismo intervalo, incluido el primer OK si se detuvo antes del segundo.
 
-La simulación del cierre se ejecuta con **pwsh -NoProfile -File scripts/auto/tests/pruebas-cierre.ps1**.
+El registro local `scripts/auto/logs/Mxx-f5-consumo.jsonl` guarda cada llamada con candidato, modelo, esfuerzo, resultado y el contador que publica el CLI si está disponible. Si una revisión devuelve un formato que no se puede normalizar de forma inequívoca, se conserva su respuesta para el diagnóstico.
+
+La simulación del cierre se ejecuta con **pwsh -NoProfile -File scripts/auto/tests/pruebas-cierre.ps1**. Los escenarios `-Escenario sin-evidencia` y `-Escenario limite` comprueban las dos paradas en repositorios temporales.
 
 ## Verificación
 

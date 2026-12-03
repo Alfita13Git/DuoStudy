@@ -1,4 +1,5 @@
 #Requires -Version 7.0
+param([ValidateSet('cierre', 'sin-evidencia', 'limite')][string]$Escenario = 'cierre')
 $ErrorActionPreference = 'Stop'
 $auto = Split-Path $PSScriptRoot
 . (Join-Path $auto 'autonomia.ps1')
@@ -24,7 +25,10 @@ function Assert-PanelRunning { }
 function Assert-PlanAuthorization { }
 function Invoke-DecisionBoundary { }
 function Assert-Decisions { }
-function Assert-Tests { }
+function Assert-Tests($Phase) {
+    $checks.Add(@{ phase = $Phase; candidate = $run.commit })
+    $run.pruebas = 'ok'
+}
 function Update-Roadmap { }
 function Write-PanelProgress { }
 function Invoke-WithAutoRetry($Key, $Operation) { & $Operation }
@@ -40,6 +44,9 @@ function New-ModuleCommit($Subject, $Allowed, [string[]]$ExceptPaths = @(), [swi
 
 function Invoke-Codex($Phase, $Prompt, $Allowed, $Suffix) {
     if ($Suffix -ceq '-correccion') {
+        Register-CloseCorrectionAttempt @(Get-CloseFindingRecords $run.commit)
+        $journal.correctionBase = $run.commit
+        Save-Run 'en curso' 'Corrección preparada para los hallazgos abiertos.' -Remember
         $calls.Add(@{ kind = 'correction'; prompt = $Prompt; candidate = $run.commit })
         Assert-That ($Prompt -match 'Criterio sintético' -and $Prompt -match 'backend/tests/check.txt' -and
             $Prompt -notmatch 'HISTORIAL PRIVADO|TRAZA LARGA|context\.md.+HISTORIAL') 'Contexto de corrección inesperado.'
@@ -60,14 +67,29 @@ function Invoke-AutoReadOnly($Prompt, $SchemaName, $Key) {
         throw [OperationCanceledException]::new('Interrupción de prueba tras la primera lente final.')
     }
     $calls.Add(@{ kind = 'review'; prompt = $Prompt; key = $Key; candidate = $run.commit })
-    if ($Key.EndsWith('-correccion') -and !$sim.firstDelta) {
-        $sim.firstDelta = $run.commit
-        return @{
-            veredicto = 'hallazgos'; comprobado = 'Diff nuevo comprobado'; no_comprobado = 'Nada relevante'
-            hallazgos = @(@{ archivo = 'backend/product.txt'; impacto = 'Queda un hallazgo tras el primer arreglo'; reproduccion = 'Repetir prueba sintética' })
+    if ($Key.EndsWith('-correccion')) {
+        $baseReview = ($Key -split '(?:incremental-|\.\.)')[1]
+        $findings = @(Get-CloseFindingRecords $baseReview)
+        if (!$sim.firstDelta -or ($Escenario -eq 'limite' -and !$sim.manualCorrection)) {
+            if (!$sim.firstDelta) { $sim.firstDelta = $run.commit }
+            $cause = $findings[0].causa
+            return @{
+                veredicto = 'hallazgos'; comprobado = 'Diff nuevo comprobado'; no_comprobado = 'Nada relevante'
+                evidencias = @()
+                hallazgos = @(@{
+                    archivo = 'backend/product.txt'; causa = $cause; linea = 4
+                    impacto = "Queda un hallazgo tras $($calls.Count) llamadas"; reproduccion = 'Repetir prueba sintética'
+                })
+            }
         }
+        $evidencias = @(if ($Escenario -ne 'sin-evidencia') {
+            foreach ($finding in $findings) {
+                @{ causa = $finding.causa; comprobacion = 'backend/tests/check.txt cubre el comportamiento y pasa.' }
+            }
+        })
+        return @{ veredicto = 'OK'; comprobado = 'Intervalo comprobado'; no_comprobado = 'Nada relevante'; hallazgos = @(); evidencias = $evidencias }
     }
-    return @{ veredicto = 'OK'; comprobado = 'Intervalo comprobado'; no_comprobado = 'Nada relevante'; hallazgos = @() }
+    return @{ veredicto = 'OK'; comprobado = 'Intervalo comprobado'; no_comprobado = 'Nada relevante'; hallazgos = @(); evidencias = @() }
 }
 
 $repo = Join-Path ([IO.Path]::GetTempPath()) ('DuoStudy-cierre-' + [guid]::NewGuid())
@@ -88,7 +110,8 @@ try {
     $journalPath = Join-Path $logs 'M09-estado.json'
     $decisionFiles = @('docs/decisions.md', 'docs/cola-decisiones.md')
     $calls = [Collections.Generic.List[hashtable]]::new()
-    $sim = @{ pause = $true }
+    $sim = @{ pause = $Escenario -ceq 'cierre' }
+    $checks = [Collections.Generic.List[hashtable]]::new()
     $batch = @{ evidence = [Collections.Generic.List[string]]::new(); pending = [Collections.Generic.List[string]]::new() }
     New-Item -ItemType Directory -Path $logs,'backend/tests','frontend','docs/modules','docs/reviews','docs/runs','docs/evidence/M09/prueba-ajena' | Out-Null
     Invoke-Git init --quiet
@@ -110,7 +133,8 @@ try {
     $first = Invoke-Git rev-parse HEAD
     Set-Content -LiteralPath $reviewRelative -Value @(
         "## Revisión de $first..$base", '1. backend/anterior.txt · HISTORIAL PRIVADO', '   Reproducción · TRAZA LARGA',
-        "## Revisión de $base..$first", '1. backend/product.txt · Hallazgo abierto', '   Reproducción · Prueba sintética'
+        "## Revisión de $base..$first", '1. backend/product.txt · Hallazgo abierto', '   Reproducción · Prueba sintética',
+        '2. backend/product.txt:24 · La misma causa en otra línea', '   Reproducción · Misma prueba con otro texto'
     )
     $run = @{ fase = 5; estado = 'en curso'; commit = $first; revision = 'hallazgos'; pruebas = 'ok' }
     $journal = @{ head = $first; base = $base; scope = @('backend/product.txt','backend/tests/check.txt'); snapshot = @(Get-Snapshot) }
@@ -138,6 +162,30 @@ try {
     Invoke-Module
     $saved = Get-Content -Raw -LiteralPath $journalPath | ConvertFrom-Json -AsHashtable
     $final = $run.commit
+    if ($Escenario -ceq 'sin-evidencia') {
+        Assert-That ($run.parada_dura -ceq 'evidencia_cierre' -and $saved.reviewRounds["incremental-$($sim.firstDelta)..$final"].lenses.correccion.veredicto -ceq 'insuficiente') 'Un OK sin evidencia por causa debe detener la revisión.'
+        Assert-That (!@($calls | Where-Object { $_.key -match 'completa-' -or $_.kind -ceq 'close' }).Count) 'Se hizo una revisión completa con evidencia incompleta.'
+        Write-Host 'Cierre bloqueado antes de la revisión completa cuando falta evidencia por causa.'
+        return
+    }
+    if ($Escenario -ceq 'limite') {
+        $cause = Get-LegacyCloseCause 'backend/product.txt'
+        $count = $calls.Count
+        Assert-That ($run.parada_dura -ceq 'limite_correcciones' -and $saved.closeCorrectionAttempts[$cause] -eq 2) 'Faltó la parada tras agotar el límite por causa.'
+        Assert-That (@($calls | Where-Object kind -eq 'correction').Count -eq 2) 'Se consumió una tercera corrección automática.'
+        $run = Get-Content -Raw -LiteralPath $runPath | ConvertFrom-Json -AsHashtable
+        $resolveForModule = $true
+        Invoke-Module
+        Assert-That ($run.parada_dura -ceq 'limite_correcciones' -and $calls.Count -eq $count) 'Confirmar la parada sin cambios gastó llamadas.'
+        Set-Content -LiteralPath 'backend/tests/check.txt' -Value 'Prueba con la corrección aportada.'
+        $sim.manualCorrection = $true
+        Invoke-Module
+        Assert-That ($run.estado -ceq 'hecho' -and $run.revision -ceq 'OK') "La corrección aportada no completó la validación: $($run.motivo)"
+        Assert-That (@($calls | Where-Object kind -eq 'correction').Count -eq 2 -and
+            @($calls | Where-Object { $_.key -match 'completa-' -and $_.candidate -ceq $run.commit }).Count -eq 2) 'El candidato corregido externamente debe conservar los dos OK independientes.'
+        Write-Host 'Límite persistente tras reanudar, resolución externa validada y dos OK del candidato final.'
+        return
+    }
     Assert-That ($run.estado -ceq 'parado' -and !$run.parada_dura -and $final -cne $first) "Faltó la interrupción en segunda lente: $($run.motivo)"
     Assert-That ($saved.reviewRounds["completa-$base..$final"].lenses['datos-contratos'].veredicto -ceq 'OK') 'Falta guardar el OK parcial sobre el candidato exacto.'
     Assert-That ($saved.reviewRounds["incremental-$first..$($sim.firstDelta)"].lenses.correccion.hallazgos[0].archivo -ceq 'backend/product.txt') 'Se perdió el hallazgo estructurado al guardar.'
@@ -155,6 +203,7 @@ try {
         $reviewCalls[2].key.EndsWith('datos-contratos') -and $reviewCalls[3].key.EndsWith('seguridad-regresiones')) 'Faltan dos revisiones completas independientes del mismo candidato.'
     Assert-That ($reviewCalls[2].prompt -notmatch 'Queda un hallazgo|Hallazgo abierto' -and $reviewCalls[3].prompt -notmatch 'Queda un hallazgo|Hallazgo abierto') 'Los revisores finales recibieron dictámenes de otra lente.'
 
+    Assert-That (@($checks | Where-Object { $_.phase -eq 5 -and $_.candidate -ceq $final }).Count -eq 1) 'Faltaron las pruebas finales de fase 5.'
     Write-Host 'Cierre validado: bloqueo y repetición sin llamadas, dos correcciones acotadas, dos diffs incrementales y dos revisiones completas. La reanudación conservó la primera lente final.'
 } finally {
     Pop-Location

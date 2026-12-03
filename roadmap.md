@@ -1,8 +1,8 @@
 # DuoStudy — Roadmap por micro-módulos
 
-Actualizado el 2026-11-21. M01 y M02 cerrados en `5c0f161` y `7cd0e28`.
-M03 cerrado en `1a7cd37`. M04–M08 aceptados por delegación y cerrados en
-`0b0bdc5`. M09 pendiente de autorización.
+Actualizado el 2026-12-03. M01–M08 están cerrados. M09 está implementado
+y pendiente de revisión de cierre. M10 está en preparación y es el
+límite autorizado de la tanda.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15

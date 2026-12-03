@@ -4,20 +4,34 @@
     "veredicto": {"type": "string", "enum": ["OK", "hallazgos", "insuficiente"]},
     "comprobado": {"type": "string"},
     "no_comprobado": {"type": "string"},
+    "evidencias": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "causa": {"type": "string"},
+          "comprobacion": {"type": "string"}
+        },
+        "required": ["causa", "comprobacion"],
+        "additionalProperties": false
+      }
+    },
     "hallazgos": {
       "type": "array",
       "items": {
         "type": "object",
         "properties": {
+          "causa": {"type": "string"},
           "archivo": {"type": "string"},
+          "linea": {"type": ["integer", "null"]},
           "impacto": {"type": "string"},
           "reproduccion": {"type": "string"}
         },
-        "required": ["archivo", "impacto", "reproduccion"],
+        "required": ["causa", "archivo", "linea", "impacto", "reproduccion"],
         "additionalProperties": false
       }
     }
   },
-  "required": ["veredicto", "comprobado", "no_comprobado", "hallazgos"],
+  "required": ["veredicto", "comprobado", "no_comprobado", "evidencias", "hallazgos"],
   "additionalProperties": false
 }

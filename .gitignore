@@ -71,3 +71,6 @@ backups/
 .DS_Store
 Thumbs.db
 Desktop.ini
+
+# Exportaciones locales de conversaciones del proyecto
+/exports_duostudy/

@@ -9,7 +9,6 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 #duostudy-actions {
   --local-solid: #265b34;
   --local-soft: #e9f3e5;
-  --local-beige: #fbf5e8;
   --local-border: #dbe5d8;
   --local-space: clamp(12px, 1.8vw, 24px);
   min-width: 0;
@@ -22,8 +21,7 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 }
 
 #duostudy-actions .local-heading,
-#duostudy-actions .local-panel-heading,
-#duostudy-actions .local-current-heading {
+#duostudy-actions .local-panel-heading {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
@@ -44,10 +42,8 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 #duostudy-actions h2 { font-size: clamp(1.28rem, 2.4vw, 1.65rem); overflow-wrap: anywhere; }
 #duostudy-actions h3 { overflow-wrap: anywhere; }
 #duostudy-actions .local-mode { align-self: center; color: var(--muted); font-size: .88rem; font-weight: 800; }
-#duostudy-actions .local-label { color: var(--muted); font-size: .82rem; font-weight: 850; margin-bottom: 5px; }
 #duostudy-actions .local-note { color: var(--muted); font-size: .9rem; overflow-wrap: anywhere; }
 #duostudy-actions .local-panel-heading .local-note { margin-top: 4px; }
-#duostudy-actions .local-context { margin-top: 10px; color: var(--muted); overflow-wrap: anywhere; }
 
 #duostudy-actions .local-tabs {
   display: flex;
@@ -110,6 +106,34 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 
 #duostudy-actions .local-execution { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr); gap: var(--local-space); align-items: start; }
 #duostudy-actions .local-execution-side { display: grid; gap: var(--local-space); }
+
+/* Ejecución: título, estado, motivo y fases comparten el borde interior de la ficha. */
+#duostudy-actions #local-ejecucion .local-status {
+  border: 0;
+  border-radius: 0;
+  background: none;
+  padding: 0;
+  margin: 12px 0 0;
+  gap: 8px 16px;
+}
+#duostudy-actions #local-ejecucion .local-status[data-compact="true"] #local-next,
+#duostudy-actions #local-ejecucion #local-execution-module { display: none; }
+#duostudy-actions #local-ejecucion .local-status-actions { margin-inline-start: auto; }
+#duostudy-actions #local-ejecucion .local-status-main { flex-basis: 185px; }
+#duostudy-actions #local-ejecucion #local-current-context { margin-top: 4px; }
+#duostudy-actions #local-ejecucion .local-current-note {
+  padding: 12px 0 0;
+  margin: 12px 0 0;
+  border-top: 1px solid var(--local-border);
+  overflow-wrap: anywhere;
+}
+#duostudy-actions #local-ejecucion #local-current-reason { font-weight: 750; }
+#duostudy-actions #local-current-quota { display: none; }
+#duostudy-actions #local-incidents { margin-top: var(--local-space); }
+#duostudy-actions #local-ejecucion #local-see-pending { padding-inline: 0; }
+#duostudy-actions #local-ejecucion #local-work-log { margin-top: 12px; }
+#duostudy-actions #local-ejecucion .local-summary-value { margin-top: 8px; }
+
 #duostudy-actions .local-quota-windows {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -161,15 +185,6 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 #duostudy-actions .local-phase-active .local-phase-icon { background: #dcecf8; color: #185581; }
 #duostudy-actions .local-phase-paused .local-phase-icon { background: #f8e5c4; color: #714b0b; }
 #duostudy-actions .local-phase-status { color: var(--muted); font-size: .8rem; }
-#duostudy-actions .local-current-note {
-  margin-top: 13px;
-  padding: 11px 13px;
-  background: var(--local-beige);
-  border: 1px solid #efdfbc;
-  border-radius: 9px;
-  color: #654b22;
-  overflow-wrap: anywhere;
-}
 #duostudy-actions .local-current-note .local-text-button { margin-top: 4px; }
 #duostudy-actions .local-current-note p + p,
 #duostudy-actions .local-activity { margin-top: 6px; }
@@ -322,6 +337,7 @@ body:has(#duostudy-actions) #contenido { padding-block: clamp(20px, 3.4vw, 42px)
 #duostudy-actions .local-feedback.local-error { background: #faeee7; color: #8a3723; }
 
 @media (max-width: 740px) {
+  #duostudy-actions #local-current-quota { display: block; }
   #duostudy-actions .local-execution, #duostudy-actions .local-inbox, #duostudy-actions .local-model-grid { grid-template-columns: 1fr; }
   #duostudy-actions .local-execution-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }

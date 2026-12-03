@@ -2,7 +2,18 @@
 
 ## Módulo en curso
 
-M09 está preparado para fase 2; su alcance, criterios y pruebas previstas constan en la [ficha](docs/modules/M09.md). M08 permanece aceptado por delegación.
+M09, **Adjuntar material local**, está implementado y detenido en fase 5
+(cierre). El último candidato de producto es M09 (dcfad68). El punto de
+control del 2 de diciembre registra que la revisión incremental se detuvo
+por un hallazgo con una ruta inválida (incidencia 33a603c3af8c).
+Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
+[las revisiones](docs/reviews/M09.md). Hay cambios del ejecutor y del panel
+posteriores al candidato, conservados en el historial.
+
+M10, **Examen dividido**, quedó estacionado en fase 1, sin archivos de
+implementación guardados. Se acordó compartir el estado de cada ejercicio
+entre el tema y los exámenes que lo referencian. Consulta
+[D-M10-identidad-ejercicio](docs/decisions.md) y [su estado](docs/runs/M10.json).
 
 ## Estado de módulos
 
@@ -16,8 +27,9 @@ M09 está preparado para fase 2; su alcance, criterios y pruebas previstas const
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Preparado para implementación | — |
-| M10–M45 | Consultar límite de tanda | — |
+| M09 | Implementado, cierre y revisión pendientes | candidato M09 (dcfad68) |
+| M10 | Preparación detenida en fase 1 | — |
+| M11–M45 | Fuera del límite actual de tanda | — |
 
 Las fichas de `docs/modules/` conservan la evidencia de aceptación. El estado
 anterior a la reorganización está en el [histórico de noviembre](docs/log/2026-11.md).
@@ -34,7 +46,7 @@ forzado se conserva en las fichas de aceptación.
 ## Autorizaciones vigentes
 
 - La implementación y aceptación delegada se rigen por el límite de [docs/tanda.md](docs/tanda.md).
-- Commit local por módulo aceptado con mensaje «Mxx: …». Sin push ni publicación.
+- Commit por módulo aceptado con mensaje «Mxx: …». En Cloud se entrega por pull request privada según [AGENTS.md](AGENTS.md#continuar-en-codex-cloud).
 - Las decisiones reversibles se registran como provisionales y el trabajo continúa. Las decisiones irreversibles o que afectan a varios módulos se consultan.
 - Las reglas de revisión, cuota y cierre de tanda están en [AGENTS.md](AGENTS.md#autorizaciones-permanentes).
 
@@ -49,5 +61,24 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Implementar M09 en fase 2 y verificar sus criterios con datos temporales. La preparación no ejecutó pruebas. R12b permanece pendiente para correcciones.
+Retomar el cierre de M09 por la **revisión incremental de M09
+(7fc745a..dcfad68)**. Lee los hallazgos del intervalo anterior en
+[docs/reviews/M09.md](docs/reviews/M09.md). Verifica las causas con
+comprobaciones reproducibles y deja el resultado en ese archivo, con
+rutas relativas y líneas en un campo separado cuando uses el esquema
+estructurado. El paquete de cambios del ejecutor conserva las pruebas
+de cierre y el control por causa. Registra cualquier evidencia que falte.
+
+El cierre completo exige aceptación de navegador vinculada al candidato
+que se vaya a cerrar y dos revisiones completas OK sobre ese mismo
+candidato, desde la base original (f54c670). Contrasta la evidencia
+existente con el código que pruebas. M10 puede seguir si se aísla
+una parada de M09 según [las dependencias](docs/dependencias-tanda.json).
+En ese caso el primer paso de M10 es redactar su ficha con los criterios
+de aceptación y la identidad de ejercicio ya acordada.
+
+Comprobaciones del 3 de diciembre en Windows: 159 pruebas de backend,
+build de frontend, simulaciones de cierre y cuota, y regresiones de
+arranque de M09. Son comprobaciones del punto de control, que conserva
+pendiente el cierre de M09.
 
