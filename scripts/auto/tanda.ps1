@@ -383,10 +383,15 @@ function Assert-Process($Result, $Label, $Trace, $ModelId) {
 }
 
 function Invoke-Codex($Phase, $Prompt, [string[]]$Allowed, [string]$Suffix = '', [switch]$KeepFrontend) {
-    if (!$autonomous -or $Phase -eq 4 -or ($Phase -eq 5 -and $Suffix -ceq '-correccion' -and !$journal.proposal)) {
+    if (!$autonomous -or $Phase -eq 4) {
         return Invoke-CodexOnce $Phase $Prompt $Allowed $Suffix -KeepFrontend:$KeepFrontend
     }
     $key = "codex-f$Phase$Suffix"
+    if ($Phase -eq 5 -and $Suffix -ceq '-correccion' -and !$journal.proposal) {
+        return Invoke-WithAutoRetry $key {
+            Invoke-CodexOnce $Phase $Prompt $Allowed $Suffix -KeepFrontend:$KeepFrontend
+        }
+    }
     $proposalFile = Join-Path $logs "$id-propuesta.json"
     $instruction = @(
         'Antes de proponer nada, compara el alcance con docs/decisions.md, docs/cola-decisiones.md, architecture_and_requirements.md y la ficha. Aplica los acuerdos existentes; no vuelvas a preguntarlos, incluido R11 para M08.'
@@ -427,7 +432,7 @@ function Invoke-CodexAttempt($Phase, $Prompt, [string[]]$Allowed, [string]$Suffi
     Assert-PanelRunning
     if ($autonomous -and $Phase -eq 5) {
         Assert-ClosePreflight $Allowed $journal.base
-        if ($Suffix -ceq '-correccion') {
+        if ($Suffix -ceq '-correccion' -and $journal.retry.key -cne "codex-f$Phase$Suffix") {
             Register-CloseCorrectionAttempt @(Get-CloseFindingRecords $run.commit)
             $journal.correctionBase = $run.commit
             Save-Run 'en curso' 'Corrección preparada para los hallazgos abiertos.' -Remember

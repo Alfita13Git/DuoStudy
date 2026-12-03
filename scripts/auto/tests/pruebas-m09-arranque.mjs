@@ -31,7 +31,7 @@ $ErrorActionPreference = 'Stop'
 . ./scripts/auto/autonomia.ps1
 $ast = [Management.Automation.Language.Parser]::ParseFile(
     (Join-Path (Get-Location) 'scripts/auto/tanda.ps1'), [ref]$null, [ref]$null)
-$names = @('Assert-Resume', 'Test-AutoReviewResume', 'Invoke-Module')
+$names = @('Assert-Resume', 'Test-AutoReviewResume', 'Invoke-Module', 'Invoke-Codex', 'Invoke-CodexOnce', 'Invoke-CodexAttempt', 'Assert-Process')
 $functions = $ast.FindAll({ param($node)
     $node -is [Management.Automation.Language.FunctionDefinitionAst] -and $node.Name -in $names
 }, $true)
@@ -94,6 +94,64 @@ $acceptForModule = $true
 Invoke-Module
 if ($run.parada_dura -ne 'ejecucion' -or $fixture.ui -ne 'aceptada' -or $observed.reviewed -ne 'nuevo' -or
     ($observed.completed -join ',') -ne 'anterior,aceptacion_humana') { throw 'Aceptar no pasó a la revisión del candidato correcto.' }
+
+$autonomous = $true
+$journal = @{}
+$run = @{ commit = 'candidato' }
+$batch = @{ events = [Collections.Generic.List[string]]::new() }
+$transport = @{ calls = 0; corrections = 1; checkpoints = @() }
+function Assert-ClosePreflight { }
+function Get-CloseFindingRecords { }
+function Register-CloseCorrectionAttempt {
+    if ($transport.corrections -ge 2) { throw 'Se agotó el límite de correcciones.' }
+    $transport.corrections++
+}
+function Assert-AutoContext { }
+function Wait-AutoRetry {
+    if ($journal.retry.key -cne 'codex-f5-correccion' -or $journal.retry.intento -ne 1 -or
+        $run.reintento.intento -ne 1) { throw 'Punto de reintento incorrecto.' }
+}
+function Save-Run($State, $Reason, [switch]$Remember) {
+    if (!$Remember) { throw 'Falta persistir el punto de control.' }
+    if ($journal.retry) { $transport.checkpoints += $journal.retry.key }
+    if ($Reason -eq 'Transporte recuperado.') { $transport.checkpoints += $Reason }
+}
+function Invoke-WithQuotaRecovery($Step, [scriptblock]$Operation) { & $Operation }
+function Write-PanelProgress { }
+$testOutput = New-Item -ItemType Directory -Path (Join-Path $logs ('prueba-transporte-' + [guid]::NewGuid()))
+try {
+    $logs = $testOutput.FullName
+    $runPath = 'scripts/auto/tanda.ps1'
+    function Invoke-Git { if ($args[0] -eq 'rev-parse') { 'candidato' } }
+    function Test-Path($LiteralPath, $PathType = 'Any') {
+        Microsoft.PowerShell.Management\Test-Path -LiteralPath $LiteralPath -PathType $PathType
+    }
+    function Get-AcceptanceSection { }
+    function Get-ControlSnapshot { }
+    function Get-CodexArgs {
+        if ($args[2] -cne 'Corrección técnica') { throw 'Se alteró el prompt de corrección.' }
+        $args[1]
+    }
+    function Invoke-Logged($Executable, $OutputPath, $Trace) {
+        $transport.calls++
+        if ($transport.calls -eq 1) { return @{ Code = 1; Text = 'ECONNRESET' } }
+        [IO.File]::WriteAllText($OutputPath, 'Corregido')
+        @{ Code = 0 }
+    }
+    function Save-CloseUsage { }
+    function Assert-Scope { }
+    function Test-CodexUsageLimit { $false }
+    $phaseProfiles = @{ '5' = @{ model = 'sol' } }
+    $result = Invoke-Codex 5 'Corrección técnica' @('scripts/auto/tanda.ps1') '-correccion'
+    if ($result -cne 'Corregido' -or $transport.calls -ne 2 -or $transport.corrections -ne 2 -or
+        $journal.retry -or $run.reintento -or
+        ($transport.checkpoints -join '|') -cne 'codex-f5-correccion|Transporte recuperado.') {
+        throw 'correccion-omite-reintento-de-transporte: no se recuperó la misma corrección.'
+    }
+} finally {
+    Remove-Item -LiteralPath (Join-Path $logs 'M09-f5-correccion.md') -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $testOutput.FullName
+}
 `;
   execFileSync('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
     { stdio: ['ignore', 'inherit', 'inherit'] });
