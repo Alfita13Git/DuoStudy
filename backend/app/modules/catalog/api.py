@@ -389,7 +389,10 @@ def adjuntar_material(
             if session.get(MaterialEjercicio, ejercicio_id) is not None:
                 raise HTTPException(409, "El ejercicio ya tiene un adjunto.")
             session.rollback()
-            store_material(request.app.state.materials_path, key, content, cleanup)
+            root = request.app.state.materials_path
+            if root is None:
+                raise HTTPException(500, STORAGE_ERROR)
+            store_material(root, key, content, cleanup)
             with session.begin():
                 if session.scalar(statement) is None:
                     require_exercise(session, asignatura_id, tema_id, ejercicio_id)

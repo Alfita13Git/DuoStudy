@@ -414,6 +414,58 @@ def test_download_preserves_verified_copy_in_previous_location(
     assert not client.app.state.materials_path.exists()
 
 
+def test_download_returns_json_when_primary_copy_probe_is_denied(
+    client, exercise_material_paths, tmp_path, monkeypatch,
+):
+    path, _ = exercise_material_paths
+    uploaded = upload(client, path)
+    assert uploaded.status_code == 201
+    [stored] = list(client.app.state.materials_path.iterdir())
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    (legacy / stored.name).write_bytes(stored.read_bytes())
+    client.app.state.legacy_materials_path = legacy
+    original_exists = Path.exists
+
+    def deny_primary_copy(candidate):
+        if candidate == stored:
+            raise PermissionError("Acceso denegado")
+        return original_exists(candidate)
+
+    monkeypatch.setattr(Path, "exists", deny_primary_copy)
+    metadata = client.get(path)
+    assert metadata.status_code == 200
+    assert metadata.json() == uploaded.json()
+    download = client.get(path + "/archivo")
+    assert download.status_code == 500
+    assert download.headers["content-type"] == "application/json"
+    assert download.json() == {"detail": "No hemos podido leer la copia local del archivo."}
+
+
+def test_invalid_materials_path_leaves_catalog_and_study_available(
+    client, exercise_material_paths, db_path, monkeypatch,
+):
+    first, second = exercise_material_paths
+    uploaded = upload(client, first)
+    assert uploaded.status_code == 201
+    monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", "materiales-relativos")
+
+    with TestClient(create_app(db_path), headers=dict(client.headers)) as restarted:
+        assert restarted.get("/asignaturas").status_code == 200
+        exercise = first.removesuffix("/material")
+        draft = restarted.put(exercise + "/respuesta/borrador", json={"revision": 0, "texto": "Borrador"})
+        assert draft.status_code == 200
+        assert draft.json()["borrador"] == "Borrador"
+        assert restarted.get(first).json() == uploaded.json()
+        assert restarted.get(first + "/archivo").json() == {"detail": materials.READ_ERROR}
+        rejected = upload(restarted, second)
+        assert rejected.status_code == 500
+        assert rejected.json() == {"detail": materials.STORAGE_ERROR}
+        assert restarted.get(second).json() is None
+
+    assert client.get(first + "/archivo").content == b"material\x00\xff\r\n"
+
+
 @pytest.mark.parametrize(("altered", "first_start", "denied_probe"), [
     (altered, first_start, None)
     for altered in (False, True)

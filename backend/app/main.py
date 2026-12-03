@@ -1,5 +1,6 @@
 from contextlib import asynccontextmanager
 from hashlib import sha256
+from logging import getLogger
 from os import environ
 from pathlib import Path
 import re
@@ -19,6 +20,8 @@ from app.db.connection import make_engine
 from app.db.migrations import MIGRATION_HELP, verify_database
 from app.modules.catalog.api import router
 from app.modules.catalog.materials import interactive_material_session, recover_legacy_materials
+
+logger = getLogger(__name__)
 
 
 async def validation_error_handler(_request: Request, error: RequestValidationError) -> JSONResponse:
@@ -48,12 +51,21 @@ def create_app(db_path: Path | None = None) -> FastAPI:
         try:
             verify_database(engine)
             app.state.engine = engine
-            app.state.materials_path = materials_path(path)
-            app.state.legacy_materials_path = legacy_materials_path(path)
-            legacy = app.state.legacy_materials_path
-            recover_legacy_materials(
-                engine, app.state.materials_path, (legacy, *nearby_legacy_materials_paths(legacy)),
-            )
+            app.state.materials_path = None
+            app.state.legacy_materials_path = None
+            try:
+                app.state.materials_path = materials_path(path)
+            except (ValueError, OSError, RuntimeError):
+                logger.warning("No se pudo configurar el almacén de materiales.", exc_info=True)
+            if app.state.materials_path is not None:
+                try:
+                    app.state.legacy_materials_path = legacy_materials_path(path)
+                except (ValueError, OSError, RuntimeError):
+                    logger.warning("No se pudo configurar el almacén de materiales anteriores.", exc_info=True)
+                legacy = app.state.legacy_materials_path
+                recover_legacy_materials(
+                    engine, app.state.materials_path, (legacy, *nearby_legacy_materials_paths(legacy)),
+                )
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
             if not token and db_path is None and sys.stdout.isatty():
                 scope = sha256(str(path).encode("utf-8")).hexdigest()

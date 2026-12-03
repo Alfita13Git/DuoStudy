@@ -21,6 +21,7 @@ MAX_BODY_BYTES = MAX_ENCODED_BYTES + 128 * 1024
 BODY_TOO_LARGE = "La solicitud del adjunto es demasiado grande. Acorta la referencia e inténtalo de nuevo."
 TOO_LARGE = "El archivo supera el límite de 10 MiB."
 STORAGE_ERROR = "No hemos podido guardar el material. Vuelve a intentarlo."
+READ_ERROR = "No hemos podido leer la copia local del archivo."
 logger = logging.getLogger(__name__)
 
 
@@ -284,7 +285,7 @@ def read_verified_material(path: Path, key: str, size: int) -> bytes:
     except FileNotFoundError as error:
         raise HTTPException(404, "La copia local del archivo no está disponible.") from error
     except OSError as error:
-        raise HTTPException(500, "No hemos podido leer la copia local del archivo.") from error
+        raise HTTPException(500, READ_ERROR) from error
     if len(content) != size:
         raise HTTPException(409, "La copia local del archivo está incompleta o cambió de tamaño.")
     if not compare_digest(key[7:], material_fingerprint(key[:7], content)):
@@ -341,11 +342,16 @@ def recover_legacy_materials(engine: Engine, root: Path, legacy_roots: tuple[Pat
 
 
 def download_material(
-    root: Path, material: MaterialEjercicio, legacy_root: Path | None = None,
+    root: Path | None, material: MaterialEjercicio, legacy_root: Path | None = None,
 ) -> Response:
+    if root is None:
+        raise HTTPException(500, READ_ERROR)
     path = root / material.clave
-    if legacy_root is not None and not path.exists() and not path.is_symlink():
-        path = legacy_root / material.clave
+    try:
+        if legacy_root is not None and not path.exists() and not path.is_symlink():
+            path = legacy_root / material.clave
+    except OSError as error:
+        raise HTTPException(500, READ_ERROR) from error
     content = read_verified_material(path, material.clave, material.bytes)
     return Response(
         content,
