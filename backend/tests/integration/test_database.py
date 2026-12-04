@@ -199,7 +199,10 @@ def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
             materials_path()
 
 
-@pytest.mark.parametrize("relative", ["frontend", "frontend/public/privado", "frontend/dist/materials"])
+@pytest.mark.parametrize("relative", [
+    "frontend", "frontend/public/privado", "frontend/dist/materials",
+    "otra-copia/frontend/public/materiales", "otra-copia/frontend/dist/materiales",
+])
 def test_materials_path_rejects_frontend_storage(tmp_path, monkeypatch, relative):
     monkeypatch.setattr(config, "__file__", str(tmp_path / "backend/app/db/config.py"))
     monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / relative))

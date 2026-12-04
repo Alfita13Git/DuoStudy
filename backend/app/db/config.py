@@ -26,7 +26,11 @@ def private_materials_path(path: Path) -> Path:
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     resolved = path.resolve()
     served_roots = (frontend, frontend / "public", frontend / "dist")
-    if path.is_relative_to(frontend) or any(
+    if any(
+        part.casefold() == "frontend"
+        for location in (path, resolved)
+        for part in location.parts
+    ) or any(
         resolved.is_relative_to(root.resolve()) for root in served_roots
     ):
         raise ValueError("La ruta de materiales debe estar fuera del frontend.")
@@ -58,13 +62,17 @@ def legacy_materials_path(db_path: Path) -> Path | None:
 
 
 def _local_subdirectories(parent: Path) -> list[Path]:
+    directories = []
     try:
-        return sorted(
-            path for path in parent.iterdir()
-            if not path.is_symlink() and not path.is_junction() and path.is_dir()
-        )
+        for path in parent.iterdir():
+            try:
+                if not path.is_symlink() and not path.is_junction() and path.is_dir():
+                    directories.append(path)
+            except OSError:
+                continue
     except OSError:
-        return []
+        pass
+    return sorted(directories)
 
 
 def nearby_legacy_materials_paths(legacy_root: Path | None) -> Iterator[Path]:

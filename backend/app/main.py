@@ -9,6 +9,7 @@ import sys
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError
 
 from app.db.config import (
     database_path,
@@ -63,9 +64,12 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 except (ValueError, OSError, RuntimeError):
                     logger.warning("No se pudo configurar el almacén de materiales anteriores.", exc_info=True)
                 legacy = app.state.legacy_materials_path
-                recover_legacy_materials(
-                    engine, app.state.materials_path, (legacy, *nearby_legacy_materials_paths(legacy)),
-                )
+                try:
+                    recover_legacy_materials(
+                        engine, app.state.materials_path, (legacy, *nearby_legacy_materials_paths(legacy)),
+                    )
+                except DBAPIError:
+                    logger.warning("No se pudo recuperar el inventario de materiales anteriores.", exc_info=True)
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
             if not token and db_path is None and sys.stdout.isatty():
                 scope = sha256(str(path).encode("utf-8")).hexdigest()

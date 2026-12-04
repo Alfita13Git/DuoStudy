@@ -16,6 +16,7 @@ from sqlalchemy import event
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
+from app import main
 from app.db import config
 from app.db.config import materials_path
 from app.db.migrations import migration_config
@@ -560,6 +561,35 @@ def test_invalid_materials_path_leaves_catalog_and_study_available(
     assert client.get(first + "/archivo").content == b"material\x00\xff\r\n"
 
 
+def test_legacy_inventory_failure_leaves_catalog_and_study_available(
+    client, exercise_material_paths, db_path, tmp_path, monkeypatch, caplog,
+):
+    first, _ = exercise_material_paths
+    legacy = tmp_path / "legacy"
+    legacy.mkdir()
+    monkeypatch.setattr(main, "legacy_materials_path", lambda _: legacy)
+    engine = client.app.state.engine
+    monkeypatch.setattr(main, "make_engine", lambda _: engine)
+
+    def fail_inventory(_connection, _cursor, statement, parameters, *_):
+        if "FROM material_ejercicio" in statement:
+            raise OperationalError(statement, parameters, Exception("Fallo sintético de SQLite"))
+
+    event.listen(engine, "before_cursor_execute", fail_inventory)
+    try:
+        with TestClient(create_app(db_path), headers=client.headers) as restarted:
+            catalog = restarted.get("/asignaturas")
+            assert catalog.status_code == 200
+            assert [subject["nombre"] for subject in catalog.json()] == ["Álgebra", "Física"]
+            draft_path = first.removesuffix("/material") + "/respuesta/borrador"
+            draft = restarted.put(draft_path, json={"revision": 0, "texto": "Borrador"})
+            assert draft.status_code == 200
+            assert draft.json()["borrador"] == "Borrador"
+        assert "No se pudo recuperar el inventario de materiales anteriores." in caplog.text
+    finally:
+        event.remove(engine, "before_cursor_execute", fail_inventory)
+
+
 @pytest.mark.parametrize(("altered", "first_start", "denied_probe"), [
     (altered, first_start, None)
     for altered in (False, True)
@@ -568,6 +598,7 @@ def test_invalid_materials_path_leaves_catalog_and_study_available(
     (False, "B-explicit", "is_dir"),
     (False, "B-explicit", "exists"),
     (False, "B", "resolve"),
+    (False, "B", "neighbor_is_dir"),
 ])
 def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     client, exercise_material_paths, tmp_path, monkeypatch, altered, first_start, denied_probe,
@@ -611,7 +642,12 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     monkeypatch.setattr(config, "__file__", str(checkout_b / "backend/app/db/config.py"))
     shared = default_database.parent / "materials"
     if denied_probe:
+        recovers_despite_failure = denied_probe in ("resolve", "neighbor_is_dir")
+        probe_name = "is_dir" if denied_probe == "neighbor_is_dir" else denied_probe
         denied_path = previous if denied_probe == "is_dir" else shared / legacy.name
+        if denied_probe == "neighbor_is_dir":
+            denied_path = checkout_a.parent / "0-unrelated"
+            denied_path.mkdir()
         if denied_probe == "resolve":
             # Cover both an unrelated folder and a checkout with a broken material path.
             unrelated = checkout_a.parent / "0-unrelated/data/materials"
@@ -622,7 +658,7 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
             marker.parent.mkdir(parents=True)
             marker.touch()
             (broken.parents[1] / "architecture_and_requirements.md").touch()
-        original_probe = getattr(Path, denied_probe)
+        original_probe = getattr(Path, probe_name)
         attempted = []
 
         def probe(candidate, *args, **kwargs):
@@ -630,20 +666,23 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
                 attempted.append(candidate)
                 raise RuntimeError("Circularidad simulada en Path.resolve")
             if denied_probe != "resolve" and candidate == denied_path:
+                attempted.append(candidate)
                 raise PermissionError("Acceso denegado simulado")
             return original_probe(candidate, *args, **kwargs)
 
         with monkeypatch.context() as fault:
-            fault.setattr(Path, denied_probe, probe)
+            fault.setattr(Path, probe_name, probe)
             with TestClient(create_app(), headers=client.headers) as degraded:
                 assert degraded.get("/asignaturas").status_code == 200
                 assert degraded.get(path).json() == metadata.json()
-                if denied_probe == "resolve":
+                if recovers_despite_failure:
                     download = degraded.get(path + "/archivo")
                     assert download.status_code == 200
                     assert download.content == original
         if denied_probe == "resolve":
             assert attempted == [broken]
+        elif denied_probe == "neighbor_is_dir":
+            assert attempted == [denied_path]
         else:
             assert not (shared / legacy.name).exists()
         assert legacy.read_bytes() == original
