@@ -199,12 +199,25 @@ def test_materials_path_is_private_absolute_and_stable(tmp_path, monkeypatch):
             materials_path()
 
 
+def test_materials_path_accepts_private_storage_under_frontend_named_ancestor(
+    tmp_path, monkeypatch,
+):
+    checkout = tmp_path / "proyectos" / "DuoStudy"
+    monkeypatch.setattr(config, "__file__", str(checkout / "backend/app/db/config.py"))
+    private = tmp_path / "datos" / "frontend" / "duostudy-privado" / "materiales"
+    monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(private))
+    assert materials_path() == private.resolve()
+
+
 @pytest.mark.parametrize("relative", [
     "frontend", "frontend/public/privado", "frontend/dist/materials",
     "otra-copia/frontend/public/materiales", "otra-copia/frontend/dist/materiales",
 ])
 def test_materials_path_rejects_frontend_storage(tmp_path, monkeypatch, relative):
     monkeypatch.setattr(config, "__file__", str(tmp_path / "backend/app/db/config.py"))
+    other_frontend = tmp_path / "otra-copia" / "frontend"
+    other_frontend.mkdir(parents=True)
+    (other_frontend / "vite.config.ts").touch()
     monkeypatch.setenv("DUOSTUDY_MATERIALS_PATH", str(tmp_path / relative))
     with pytest.raises(ValueError, match="fuera del frontend"):
         materials_path()

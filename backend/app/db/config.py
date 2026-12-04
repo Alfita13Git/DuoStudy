@@ -25,15 +25,17 @@ def private_materials_path(path: Path) -> Path:
         raise ValueError("DUOSTUDY_MATERIALS_PATH debe ser una ruta absoluta.")
     frontend = Path(__file__).resolve().parents[3] / "frontend"
     resolved = path.resolve()
-    served_roots = (frontend, frontend / "public", frontend / "dist")
-    if any(
-        part.casefold() == "frontend"
-        for location in (path, resolved)
-        for part in location.parts
-    ) or any(
-        resolved.is_relative_to(root.resolve()) for root in served_roots
-    ):
-        raise ValueError("La ruta de materiales debe estar fuera del frontend.")
+    frontend_roots = {frontend}
+    for location in (path, resolved):
+        for root in (location, *location.parents):
+            if root.name.casefold() == "frontend" and (root / "vite.config.ts").is_file():
+                frontend_roots.add(root)
+    for root in frontend_roots:
+        if path.is_relative_to(root) or any(
+            resolved.is_relative_to(served.resolve())
+            for served in (root, root / "public", root / "dist")
+        ):
+            raise ValueError("La ruta de materiales debe estar fuera del frontend.")
     return resolved
 
 
