@@ -57,6 +57,36 @@ def posix_material_session(path: Path) -> str:
         return read_session()
 
 
+@contextmanager
+def windows_material_session_lock(scope: str) -> Iterator[None]:
+    import ctypes
+    from ctypes import wintypes
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
+    kernel.CreateMutexW.restype = wintypes.HANDLE
+    kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.WaitForSingleObject.restype = wintypes.DWORD
+    kernel.ReleaseMutex.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+
+    mutex = kernel.CreateMutexW(None, False, "Local\\DuoStudy-material-session-" + scope)
+    if not mutex:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        result = kernel.WaitForSingleObject(mutex, 5000)
+        if result == 0x102:  # WAIT_TIMEOUT
+            raise TimeoutError("No se pudo obtener el bloqueo de la sesión de materiales.")
+        if result not in (0, 0x80):  # WAIT_OBJECT_0 or WAIT_ABANDONED
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            yield
+        finally:
+            kernel.ReleaseMutex(mutex)
+    finally:
+        kernel.CloseHandle(mutex)
+
+
 def interactive_material_session(scope: str) -> str:
     if os.name != "nt":
         directory = Path.home() / ".duostudy-material-sessions"
@@ -66,6 +96,11 @@ def interactive_material_session(scope: str) -> str:
             raise OSError("El directorio de credenciales de materiales no es privado.")
         return posix_material_session(directory / scope)
 
+    with windows_material_session_lock(scope):
+        return windows_material_session(scope)
+
+
+def windows_material_session(scope: str) -> str:
     import ctypes
     from ctypes import wintypes
 

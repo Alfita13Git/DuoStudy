@@ -84,11 +84,11 @@ def nearby_legacy_materials_paths(legacy_root: Path | None) -> Iterator[Path]:
         source = candidate / "data" / "materials"
         try:
             if (
-                source.resolve() == source
-                and source.is_dir()
-                and (candidate / "backend/app/db/config.py").is_file()
+                (candidate / "backend/app/db/config.py").is_file()
                 and (candidate / "architecture_and_requirements.md").is_file()
+                and source.resolve() == source
+                and source.is_dir()
             ):
                 yield private_materials_path(source)
-        except (OSError, ValueError):
+        except (OSError, RuntimeError, ValueError):
             continue

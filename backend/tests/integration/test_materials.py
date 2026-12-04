@@ -6,6 +6,8 @@ from pathlib import Path
 from sqlite3 import connect
 from threading import Barrier, Event
 from urllib.parse import quote
+from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 from alembic import command
@@ -290,6 +292,68 @@ def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
             assert unsafe.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Requiere el mutex nativo de Windows")
+def test_concurrent_windows_sessions_keep_the_first_credential(monkeypatch):
+    import ctypes
+
+    first_write = Event()
+    second_arrived = Event()
+    credential = None
+    writes = []
+    load_library = ctypes.WinDLL
+    kernel = load_library("kernel32", use_last_error=True)
+    native_wait = kernel.WaitForSingleObject
+    native_wait.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    native_wait.restype = ctypes.c_ulong
+    waits = []
+
+    def wait(handle, timeout):
+        waits.append(handle)
+        if len(waits) == 2:
+            second_arrived.set()
+        return native_wait(handle, timeout)
+
+    def read(_target, _kind, _flags, result):
+        if credential is None:
+            if first_write.is_set():
+                second_arrived.set()
+            ctypes.set_last_error(1168)
+            return False
+        result._obj.contents = credential.contents
+        return True
+
+    def write(value, _flags):
+        nonlocal credential
+        if not first_write.is_set():
+            first_write.set()
+            assert second_arrived.wait(3)
+        # Keep both the copied structure and its buffer alive like the native vault.
+        blob = ctypes.create_string_buffer(ctypes.string_at(value._obj.blob, 32))
+        copied = type(value._obj).from_buffer_copy(value._obj)
+        copied.blob = ctypes.cast(blob, ctypes.c_void_p)
+        writes.append((copied, blob))
+        credential = ctypes.pointer(copied)
+        return True
+
+    vault = Mock(CredReadW=Mock(side_effect=read), CredWriteW=Mock(side_effect=write))
+    mutex_api = Mock(
+        CreateMutexW=kernel.CreateMutexW,
+        WaitForSingleObject=Mock(side_effect=wait),
+        ReleaseMutex=kernel.ReleaseMutex,
+        CloseHandle=kernel.CloseHandle,
+    )
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, **_: vault if name == "advapi32" else mutex_api)
+    scope = uuid4().hex
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(materials.interactive_material_session, scope)
+        assert first_write.wait(3)
+        second = pool.submit(materials.interactive_material_session, scope)
+        initial = first.result(timeout=6)
+        assert second.result(timeout=6) == initial
+    assert materials.interactive_material_session(scope) == initial
+    assert len(writes) == 1
+
+
 def test_legacy_fractional_metadata_returns_a_controlled_error(client, exercise_material_paths):
     path, _ = exercise_material_paths
     assert upload(client, path).status_code == 201
@@ -503,6 +567,7 @@ def test_invalid_materials_path_leaves_catalog_and_study_available(
 ] + [
     (False, "B-explicit", "is_dir"),
     (False, "B-explicit", "exists"),
+    (False, "B", "resolve"),
 ])
 def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     client, exercise_material_paths, tmp_path, monkeypatch, altered, first_start, denied_probe,
@@ -547,10 +612,24 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
     shared = default_database.parent / "materials"
     if denied_probe:
         denied_path = previous if denied_probe == "is_dir" else shared / legacy.name
+        if denied_probe == "resolve":
+            # Cover both an unrelated folder and a checkout with a broken material path.
+            unrelated = checkout_a.parent / "0-unrelated/data/materials"
+            broken = checkout_a.parent / "1-broken/data/materials"
+            for source in (unrelated, broken):
+                source.mkdir(parents=True)
+            marker = broken.parents[1] / "backend/app/db/config.py"
+            marker.parent.mkdir(parents=True)
+            marker.touch()
+            (broken.parents[1] / "architecture_and_requirements.md").touch()
         original_probe = getattr(Path, denied_probe)
+        attempted = []
 
         def probe(candidate, *args, **kwargs):
-            if candidate == denied_path:
+            if denied_probe == "resolve" and candidate in (unrelated, broken):
+                attempted.append(candidate)
+                raise RuntimeError("Circularidad simulada en Path.resolve")
+            if denied_probe != "resolve" and candidate == denied_path:
                 raise PermissionError("Acceso denegado simulado")
             return original_probe(candidate, *args, **kwargs)
 
@@ -559,7 +638,14 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
             with TestClient(create_app(), headers=client.headers) as degraded:
                 assert degraded.get("/asignaturas").status_code == 200
                 assert degraded.get(path).json() == metadata.json()
-        assert not (shared / legacy.name).exists()
+                if denied_probe == "resolve":
+                    download = degraded.get(path + "/archivo")
+                    assert download.status_code == 200
+                    assert download.content == original
+        if denied_probe == "resolve":
+            assert attempted == [broken]
+        else:
+            assert not (shared / legacy.name).exists()
         assert legacy.read_bytes() == original
 
     with TestClient(create_app(), headers=client.headers) as other_checkout:
