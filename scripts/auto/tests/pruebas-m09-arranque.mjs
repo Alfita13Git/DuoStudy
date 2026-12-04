@@ -241,11 +241,10 @@ async function createExercise(origin, authorization) {
   const detail = topicPath + '/' + exercise.id;
   const filePath = '/api' + detail + '/material';
   await req(filePath, { nombre: 'arranque.txt', referencia: 'Referencia sintética', contenido_base64: Buffer.from(media).toString('base64') });
-  return { detail, filePath };
+  return { detail, filePath, topic: subjectPath + "/" + topic.id };
 }
 
-async function assertMaterial(origin, { detail, filePath }) {
-  await navigate(origin + '/#' + detail.slice(1));
+async function assertMaterial(origin, filePath) {
   await pageHas('#material-name', 'arranque.txt');
   await pageHas('#download-material');
   assert.equal((await fetch(origin + filePath + '/archivo')).status, 401);
@@ -282,7 +281,9 @@ try {
     assert.equal(await preview(), undefined);
     await pageHas('main h1');
     const previewSession = 'Bearer ' + destination.hash.split('=')[1];
-    await assertMaterial(destination.origin, await createExercise(destination.origin, previewSession));
+    const exercise = await createExercise(destination.origin, previewSession);
+    await navigate(destination.origin + '/#' + exercise.detail.slice(1));
+    await assertMaterial(destination.origin, exercise.filePath);
     await capture('vista-previa.png');
     results.pruebas.push({ nombre: 'Vista previa', formulario: 'adjunto visible', descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
     process.env.LOCALAPPDATA = originalHome;
@@ -314,21 +315,47 @@ try {
   await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'El frontend interactivo no arrancó', 15000);
   const exercise = await createExercise(origin, 'Bearer ' + firstSession);
   const exerciseHash = '#' + exercise.detail.slice(1);
-  await navigate(origin + '/' + exerciseHash);
+  const topicHash = '#' + exercise.topic.slice(1);
+  await navigate(origin + '/' + topicHash);
+  await pageHas('main h1', 'Matrices');
+  await pageHas('a[aria-label="Abrir ejercicio Ejercicio de arranque"]');
+  await tab.send('Runtime.evaluate', {
+    expression: 'document.querySelector(\'a[aria-label="Abrir ejercicio Ejercicio de arranque"]\').click()',
+  });
   await pageHas('main h1', 'Ejercicio de arranque');
   await pageHas('#exercise-material p[role="alert"]',
     'Abre DuoStudy con una sesión local autorizada para acceder al material.');
+  const beforeRenewal = await tab.send('Page.getNavigationHistory');
+  await tab.send('Runtime.evaluate', {
+    expression: 'location.hash = ' + JSON.stringify('#material-session=' + firstSession) + '; void 0',
+  });
+  await assertMaterial(origin, exercise.filePath);
+  await pageHas('main h1', 'Ejercicio de arranque');
   const { result: stayedInExercise } = await tab.send('Runtime.evaluate', {
-    expression: '(([hash, fragment]) => new Promise(resolve => {' +
-      ' window.addEventListener("hashchange", () => setTimeout(() => resolve(location.hash === hash), 0), { once: true });' +
-      ' location.hash = fragment; }))(' + JSON.stringify([exerciseHash, '#material-session=' + firstSession]) + ')',
-    awaitPromise: true, returnByValue: true,
+    expression: 'location.hash === ' + JSON.stringify(exerciseHash), returnByValue: true,
   });
   assert.equal(stayedInExercise.value, true, 'Aplicar el fragmento debe conservar la ruta del ejercicio.');
-  await pageHas('main h1', 'Ejercicio de arranque');
-  await pageHas('#material-name', 'arranque.txt');
+  const downloads = join(scratch, 'descargas');
+  mkdirSync(downloads);
+  await tab.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloads });
+  await tab.send('Runtime.evaluate', { expression: 'document.querySelector("#download-material").click()' });
+  await until(() => readFileSync(join(downloads, 'arranque.txt')).equals(Buffer.from(media)),
+    'La descarga desde el ejercicio no devolvió los bytes esperados.');
   await capture('sesion-renovada-en-ejercicio.png');
-  await assertMaterial(origin, exercise);
+
+  const afterRenewal = await tab.send('Page.getNavigationHistory');
+  await tab.send('Runtime.evaluate', { expression: 'history.back()' });
+  await until(async () => (await tab.send('Page.getNavigationHistory')).currentIndex === afterRenewal.currentIndex - 1,
+    'Chrome no completó la navegación Atrás.');
+  const { result: backToTopic } = await tab.send('Runtime.evaluate', {
+    expression: 'location.hash === ' + JSON.stringify(topicHash), returnByValue: true,
+  });
+  assert.equal(backToTopic.value, true, 'Una sola navegación Atrás debe volver al tema.');
+  assert.equal(afterRenewal.currentIndex, beforeRenewal.currentIndex, 'Renovar la sesión no debe desplazar la entrada actual.');
+  assert.equal(afterRenewal.entries.length, beforeRenewal.entries.length, 'Renovar la sesión no debe añadir entradas.');
+  await pageHas('main h1', 'Matrices');
+  await capture('tema-tras-un-atras.png');
+  await navigate(origin + '/' + exerciseHash);
   const firstPid = api.child.pid;
   await stop(api);
   const nextSession = await startInteractive();
@@ -337,10 +364,11 @@ try {
   assert.notEqual(firstPid, secondPid);
   await tab.send('Page.reload', { ignoreCache: true });
   await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'La API no volvió a responder', 15000);
-  await assertMaterial(origin, exercise);
+  await assertMaterial(origin, exercise.filePath);
   await capture('misma-pestana-tras-reinicio.png');
   results.pruebas.push({ nombre: 'API interactiva y misma pestaña', procesos: [firstPid, secondPid],
-    fragmento_retirado: true, sesion_renovada_en_ejercicio: true, credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
+    fragmento_retirado: true, sesion_renovada_en_ejercicio: true, una_pulsacion_atras_vuelve_al_tema: true,
+    entrada_de_historial_anadida: false, descarga_desde_el_boton: true, credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
 
   writeFileSync(join(evidence, 'resultado.json'), JSON.stringify(results, null, 2) + '\n', { flag: 'wx' });
   console.log('Reinicio interactivo comprobado en Chrome, sin registrar credenciales.');

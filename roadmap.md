@@ -1,8 +1,9 @@
 # DuoStudy — Roadmap por micro-módulos
 
 Actualizado el 2026-12-04. M01–M08 están cerrados. M09 conserva el ejercicio
-al renovar la sesión de adjuntos y está pendiente de revisión de cierre.
-M10 queda pendiente en fase 1 y es el límite autorizado de la tanda.
+al renovar la sesión de adjuntos y permite volver al tema con un solo Atrás.
+Sigue pendiente la revisión de cierre. M10 queda pendiente en fase 1 y es
+el límite autorizado de la tanda.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15

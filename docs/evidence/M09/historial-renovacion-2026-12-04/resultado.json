@@ -1,0 +1,29 @@
+{
+  "plataforma": "win32",
+  "pruebas": [
+    {
+      "nombre": "Vista previa",
+      "formulario": "adjunto visible",
+      "descarga": 200,
+      "sin_sesion": 401,
+      "bytes": 34
+    },
+    {
+      "nombre": "API interactiva y misma pestaña",
+      "procesos": [
+        16928,
+        18468
+      ],
+      "fragmento_retirado": true,
+      "sesion_renovada_en_ejercicio": true,
+      "una_pulsacion_atras_vuelve_al_tema": true,
+      "entrada_de_historial_anadida": false,
+      "descarga_desde_el_boton": true,
+      "credencial_reintroducida": false,
+      "descarga": 200,
+      "sin_sesion": 401,
+      "bytes": 34
+    }
+  ],
+  "navegador": "Chrome/158.0.8127.89"
+}

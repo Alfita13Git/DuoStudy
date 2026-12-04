@@ -3,8 +3,8 @@
 ## Módulo en curso
 
 M09, **Adjuntar material local**, está detenido en fase 5. El candidato
-«M09: conservar el ejercicio al renovar la sesión de adjuntos» preserva
-la ruta del ejercicio y recupera su material sin recargar la vista.
+«M09: preservar el historial al renovar la sesión de adjuntos» conserva
+el ejercicio y permite volver a su tema con una sola pulsación de Atrás.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
 [las revisiones](docs/reviews/M09.md).
 
@@ -25,7 +25,7 @@ entre el tema y los exámenes que lo referencian. Consulta
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Implementado, cierre y revisión pendientes | candidato de renovación de sesión |
+| M09 | Implementado, cierre y revisión pendientes | candidato de historial de sesión |
 | M10 | Preparación detenida en fase 1 | — |
 | M11–M45 | Fuera del límite actual de tanda | — |
 
@@ -59,14 +59,13 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Revisar el intervalo desde M09 (bf9015f) hasta el candidato de renovación
-de sesión. En Windows pasaron la compilación, las regresiones de arranque
-y los tres criterios de Chromium. El [informe renovado](docs/evidence/M09/736817519300-f5-intento1/resultado.json)
-y la [prueba del fragmento](docs/evidence/M09/renovacion-sesion-2026-12-04/resultado.json)
-se guardan con el candidato. Los dictámenes de bf9015f se conservan como
-historial.
+Revisar el intervalo desde M09 (dfe1413) hasta el candidato de historial
+de sesión. En Windows pasaron la compilación, las regresiones de consola,
+la [prueba de Atrás y descarga](docs/evidence/M09/historial-renovacion-2026-12-04/resultado.json)
+y los [tres criterios de Chromium](docs/evidence/M09/60394ed99ea3-f5-intento1/resultado.json).
+La [incidencia del panel manual](docs/operacion-autonoma.md#aceptación-manual-tras-una-corrección-de-interfaz)
+queda fuera del cierre autónomo de M09.
 
-Tras el OK incremental, obtener dos OK independientes desde la base
-original (f54c670) hasta ese mismo candidato y ejecutar las comprobaciones
-finales. La [incidencia del panel manual](docs/operacion-autonoma.md#aceptación-manual-tras-una-corrección-de-interfaz)
-se documenta aparte. M10 queda pendiente.
+Ejecutar la suite completa y obtener el OK incremental. Después, obtener
+dos OK independientes desde la base original (f54c670) hasta ese mismo
+candidato y ejecutar las comprobaciones finales. M10 queda pendiente.

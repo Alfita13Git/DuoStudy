@@ -344,26 +344,53 @@ export function subscribeToMaterialSession(listener: () => void): () => void {
   return () => { materialSessionListeners.delete(listener) }
 }
 
-function initializeMaterialSession(event?: HashChangeEvent) {
-  if (event && event.newURL !== window.location.href) return
-  const { hash, pathname, search } = window.location
-  const match = /^#material-session=([a-f0-9]{64}|w1\.[a-f0-9]{2,4092})$/.exec(hash)
-  if (!match) return
+function tokenFromMaterialFragment(hash: string): string | undefined {
+  return /^#material-session=([a-f0-9]{64}|w1\.[a-f0-9]{2,4092})$/.exec(hash)?.[1]
+}
 
-  const previousHash = event?.oldURL ? new URL(event.oldURL).hash : ''
-  const routeHash = previousHash.startsWith('#material-session=') ? '' : previousHash
-  materialSessionToken = match[1]
-  window.history.replaceState(window.history.state, '', pathname + search + routeHash)
+function setMaterialSession(token: string) {
+  materialSessionToken = token
   try {
-    window.sessionStorage.setItem(materialSessionKey, materialSessionToken)
+    window.sessionStorage.setItem(materialSessionKey, token)
   } catch {
     // The active document can still use the session when browser storage is blocked.
   }
   for (const listener of materialSessionListeners) listener()
 }
 
+function initializeMaterialSession(event?: HashChangeEvent) {
+  if (event && event.newURL !== window.location.href) return
+  const { hash, pathname, search } = window.location
+  const token = tokenFromMaterialFragment(hash)
+  if (!token) return
+
+  const previousHash = event?.oldURL ? new URL(event.oldURL).hash : ''
+  const routeHash = previousHash.startsWith('#material-session=') ? '' : previousHash
+  window.history.replaceState(window.history.state, '', pathname + search + routeHash)
+  setMaterialSession(token)
+}
+
+type MaterialSessionNavigationEvent = Event & {
+  hashChange: boolean
+  navigationType: string
+  destination: { url: string }
+}
+
+function receiveMaterialSession(event: Event) {
+  const { hashChange, navigationType, destination } = event as MaterialSessionNavigationEvent
+  if (!event.cancelable || !hashChange || navigationType === 'traverse') return
+  const token = tokenFromMaterialFragment(new URL(destination.url).hash)
+  if (!token) return
+
+  // Consume the credential before a fragment navigation adds a history entry.
+  event.preventDefault()
+  setMaterialSession(token)
+}
+
 if (typeof window !== 'undefined') {
   initializeMaterialSession()
+  const navigation = (window as Window & { navigation?: EventTarget }).navigation
+  navigation?.addEventListener('navigate', receiveMaterialSession)
   window.addEventListener('hashchange', initializeMaterialSession)
 }
 
