@@ -312,13 +312,22 @@ try {
     cwd: join(root, 'frontend'), env: { ...env, DUOSTUDY_API_TARGET: 'http://127.0.0.1:' + backPort },
   });
   await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'El frontend interactivo no arrancó', 15000);
-  await navigate(origin + '/#material-session=' + firstSession);
-  await pageHas('main h1');
-  const { result: fragment } = await tab.send('Runtime.evaluate', {
-    expression: 'location.hash.startsWith("#material-session=")', returnByValue: true,
-  });
-  assert.equal(fragment.value, false);
   const exercise = await createExercise(origin, 'Bearer ' + firstSession);
+  const exerciseHash = '#' + exercise.detail.slice(1);
+  await navigate(origin + '/' + exerciseHash);
+  await pageHas('main h1', 'Ejercicio de arranque');
+  await pageHas('#exercise-material p[role="alert"]',
+    'Abre DuoStudy con una sesión local autorizada para acceder al material.');
+  const { result: stayedInExercise } = await tab.send('Runtime.evaluate', {
+    expression: '(([hash, fragment]) => new Promise(resolve => {' +
+      ' window.addEventListener("hashchange", () => setTimeout(() => resolve(location.hash === hash), 0), { once: true });' +
+      ' location.hash = fragment; }))(' + JSON.stringify([exerciseHash, '#material-session=' + firstSession]) + ')',
+    awaitPromise: true, returnByValue: true,
+  });
+  assert.equal(stayedInExercise.value, true, 'Aplicar el fragmento debe conservar la ruta del ejercicio.');
+  await pageHas('main h1', 'Ejercicio de arranque');
+  await pageHas('#material-name', 'arranque.txt');
+  await capture('sesion-renovada-en-ejercicio.png');
   await assertMaterial(origin, exercise);
   const firstPid = api.child.pid;
   await stop(api);
@@ -331,7 +340,7 @@ try {
   await assertMaterial(origin, exercise);
   await capture('misma-pestana-tras-reinicio.png');
   results.pruebas.push({ nombre: 'API interactiva y misma pestaña', procesos: [firstPid, secondPid],
-    fragmento_retirado: true, credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
+    fragmento_retirado: true, sesion_renovada_en_ejercicio: true, credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
 
   writeFileSync(join(evidence, 'resultado.json'), JSON.stringify(results, null, 2) + '\n', { flag: 'wx' });
   console.log('Reinicio interactivo comprobado en Chrome, sin registrar credenciales.');

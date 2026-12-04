@@ -2,13 +2,11 @@
 
 ## Módulo en curso
 
-M09, **Adjuntar material local**, está implementado y detenido en fase 5
-(cierre). El último candidato de producto es M09 (dcfad68). El punto de
-control del 2 de diciembre registra que la revisión incremental se detuvo
-por un hallazgo con una ruta inválida (incidencia 33a603c3af8c).
+M09, **Adjuntar material local**, está detenido en fase 5. El candidato
+«M09: conservar el ejercicio al renovar la sesión de adjuntos» preserva
+la ruta del ejercicio y recupera su material sin recargar la vista.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
-[las revisiones](docs/reviews/M09.md). Hay cambios del ejecutor y del panel
-posteriores al candidato, conservados en el historial.
+[las revisiones](docs/reviews/M09.md).
 
 M10, **Examen dividido**, quedó estacionado en fase 1, sin archivos de
 implementación guardados. Se acordó compartir el estado de cada ejercicio
@@ -27,7 +25,7 @@ entre el tema y los exámenes que lo referencian. Consulta
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Implementado, cierre y revisión pendientes | candidato M09 (dcfad68) |
+| M09 | Implementado, cierre y revisión pendientes | candidato de renovación de sesión |
 | M10 | Preparación detenida en fase 1 | — |
 | M11–M45 | Fuera del límite actual de tanda | — |
 
@@ -61,26 +59,14 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Retomar el cierre de M09 por la **revisión incremental de M09
-(7fc745a..dcfad68)**. Lee los hallazgos del intervalo anterior en
-[docs/reviews/M09.md](docs/reviews/M09.md). Verifica las causas con
-comprobaciones reproducibles y deja el resultado en ese archivo, con
-rutas relativas y líneas en un campo separado cuando uses el esquema
-estructurado. Para ver las rutas cambiadas del candidato completo, ejecuta
-`git diff --name-only f54c670..dcfad68`. El paquete de cambios del ejecutor conserva las pruebas
-de cierre y el control por causa. Registra cualquier evidencia que falte.
+Revisar el intervalo desde M09 (bf9015f) hasta el candidato de renovación
+de sesión. En Windows pasaron la compilación, las regresiones de arranque
+y los tres criterios de Chromium. El [informe renovado](docs/evidence/M09/736817519300-f5-intento1/resultado.json)
+y la [prueba del fragmento](docs/evidence/M09/renovacion-sesion-2026-12-04/resultado.json)
+se guardan con el candidato. Los dictámenes de bf9015f se conservan como
+historial.
 
-El cierre completo exige aceptación de navegador vinculada al candidato
-que se vaya a cerrar y dos revisiones completas OK sobre ese mismo
-candidato, desde la base original (f54c670). Contrasta la evidencia
-existente con el código que pruebas. M10 puede seguir si se aísla
-una parada de M09 según [las dependencias](docs/dependencias-tanda.json).
-En ese caso el primer paso de M10 es redactar su ficha con los criterios
-de aceptación y la identidad de ejercicio ya acordada.
-
-Comprobaciones del 3 de diciembre en Windows: 159 pruebas de backend,
-build de frontend, simulaciones de cierre y cuota, y regresiones de
-arranque de M09. La [prueba de Cloud](docs/codex-cloud.md#empezar-o-revisar-una-tarea)
-comprobó el mismo flujo de backend, compilación y roadmap desde el
-repositorio privado. El cierre de M09 sigue pendiente.
-
+Tras el OK incremental, obtener dos OK independientes desde la base
+original (f54c670) hasta ese mismo candidato y ejecutar las comprobaciones
+finales. La [incidencia del panel manual](docs/operacion-autonoma.md#aceptación-manual-tras-una-corrección-de-interfaz)
+se documenta aparte. M10 queda pendiente.

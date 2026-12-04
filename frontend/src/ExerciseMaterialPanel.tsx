@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import {
-  ApiError, MAX_MATERIAL_BYTES, attachExerciseMaterial, getExerciseMaterial, getExerciseMaterialFile,
+  ApiError, MAX_MATERIAL_BYTES, attachExerciseMaterial, getExerciseMaterial, getExerciseMaterialFile, subscribeToMaterialSession,
 } from './api'
 import type { ExerciseMaterial } from './api'
 
@@ -16,19 +16,25 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
   const [error, setError] = useState('')
   const [invalidField, setInvalidField] = useState<'file' | 'reference' | null>(null)
   const lifetime = useRef<AbortController | null>(null)
+  const readController = useRef<AbortController | null>(null)
   const savingNow = useRef(false)
   const downloadButton = useRef<HTMLButtonElement>(null)
   const focusDownload = useRef(false)
 
   const load = useCallback(async (signal: AbortSignal) => {
+    if (signal.aborted) return
+    readController.current?.abort()
+    const controller = new AbortController()
+    readController.current = controller
+    const readSignal = AbortSignal.any([signal, controller.signal])
     setLoadState('loading')
     try {
-      const loaded = await getExerciseMaterial(subjectId, topicId, exerciseId, signal)
-      if (signal.aborted) return
+      const loaded = await getExerciseMaterial(subjectId, topicId, exerciseId, readSignal)
+      if (readSignal.aborted) return
       setMaterial(loaded)
       setLoadState('ready')
     } catch (failure) {
-      if (signal.aborted) return
+      if (readSignal.aborted) return
       setLoadError(failure instanceof ApiError ? failure.message : 'No hemos podido consultar el material.')
       setLoadState('error')
     }
@@ -37,8 +43,14 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
   useEffect(() => {
     const controller = new AbortController()
     lifetime.current = controller
+    const unsubscribe = subscribeToMaterialSession(() => {
+      if (!savingNow.current) void load(controller.signal)
+    })
     void load(controller.signal)
-    return () => controller.abort()
+    return () => {
+      unsubscribe()
+      controller.abort()
+    }
   }, [load])
 
   useEffect(() => {

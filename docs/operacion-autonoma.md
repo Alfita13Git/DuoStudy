@@ -63,6 +63,21 @@ El registro local `scripts/auto/logs/Mxx-f5-consumo.jsonl` guarda cada llamada c
 
 La simulación del cierre se ejecuta con **pwsh -NoProfile -File scripts/auto/tests/pruebas-cierre.ps1**. Los escenarios `-Escenario sin-evidencia` y `-Escenario limite` comprueban las dos paradas en repositorios temporales.
 
+### Aceptación manual tras una corrección de interfaz
+
+Incidencia del panel. Con autonomía desactivada, revisión manual y
+aceptación manual, «Confirmar y continuar» en una parada de fase 5 por
+hallazgos persistentes exige que exista un dictamen del nuevo rango.
+La validación del panel se ejecuta antes de que la tanda pueda registrar
+la aceptación pendiente del nuevo commit de frontend.
+
+Para este caso, desde la raíz usa
+`pwsh -NoProfile -File scripts/auto/tanda.ps1 -Modulo Mxx -HastaFase 5 -ResolverParada`.
+La consola registra primero la aceptación pendiente. Una vez comprobado
+el candidato en el navegador, `-Aceptar Mxx` retoma su revisión manual.
+El dictamen sigue siendo obligatorio para el cierre. La incidencia queda
+fuera del cierre autónomo de M09, cuya aceptación es automática.
+
 ## Verificación
 
 La [interfaz oficial de Codex App Server](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt) devolvió ambas ventanas con la instalación y la cuenta del ejecutor. Esta consulta se hizo sin generar una sesión de trabajo.

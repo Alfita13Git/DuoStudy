@@ -337,18 +337,29 @@ export async function attachExerciseMaterial(
 const materialSessionMessage = 'Abre DuoStudy con una sesión local autorizada para acceder al material.'
 const materialSessionKey = 'duostudy-material-session'
 let materialSessionToken: string | undefined
+const materialSessionListeners = new Set<() => void>()
 
-function initializeMaterialSession() {
-  const fragment = window.location.hash
-  const match = /^#material-session=([a-f0-9]{64}|w1\.[a-f0-9]{2,4092})$/.exec(fragment)
+export function subscribeToMaterialSession(listener: () => void): () => void {
+  materialSessionListeners.add(listener)
+  return () => { materialSessionListeners.delete(listener) }
+}
+
+function initializeMaterialSession(event?: HashChangeEvent) {
+  if (event && event.newURL !== window.location.href) return
+  const { hash, pathname, search } = window.location
+  const match = /^#material-session=([a-f0-9]{64}|w1\.[a-f0-9]{2,4092})$/.exec(hash)
   if (!match) return
+
+  const previousHash = event?.oldURL ? new URL(event.oldURL).hash : ''
+  const routeHash = previousHash.startsWith('#material-session=') ? '' : previousHash
   materialSessionToken = match[1]
-  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search)
+  window.history.replaceState(window.history.state, '', pathname + search + routeHash)
   try {
     window.sessionStorage.setItem(materialSessionKey, materialSessionToken)
   } catch {
     // The active document can still use the session when browser storage is blocked.
   }
+  for (const listener of materialSessionListeners) listener()
 }
 
 if (typeof window !== 'undefined') {
