@@ -7,16 +7,21 @@ import type { ExerciseMaterial } from './api'
 
 type MaterialProps = { subjectId: number; topicId: number; exerciseId: number }
 
+function isAuthorizationError(error: unknown): boolean {
+  return error instanceof ApiError && error.kind === 'authorization'
+}
+
 export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: MaterialProps) {
   const [material, setMaterial] = useState<ExerciseMaterial | null>(null)
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
   const [downloading, setDownloading] = useState(false)
-  const [error, setError] = useState('')
+  const [error, setError] = useState<string | ApiError>('')
   const [invalidField, setInvalidField] = useState<'file' | 'reference' | null>(null)
   const lifetime = useRef<AbortController | null>(null)
   const readController = useRef<AbortController | null>(null)
+  const sessionVersion = useRef(0)
   const savingNow = useRef(false)
   const downloadButton = useRef<HTMLButtonElement>(null)
   const focusDownload = useRef(false)
@@ -32,6 +37,7 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
       const loaded = await getExerciseMaterial(subjectId, topicId, exerciseId, readSignal)
       if (readSignal.aborted) return
       setMaterial(loaded)
+      setError(previous => isAuthorizationError(previous) ? '' : previous)
       setLoadState('ready')
     } catch (failure) {
       if (readSignal.aborted) return
@@ -44,6 +50,7 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
     const controller = new AbortController()
     lifetime.current = controller
     const unsubscribe = subscribeToMaterialSession(() => {
+      sessionVersion.current++
       if (!savingNow.current) void load(controller.signal)
     })
     void load(controller.signal)
@@ -82,6 +89,7 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
       return
     }
 
+    const requestSession = sessionVersion.current
     savingNow.current = true
     setSaving(true)
     setError('')
@@ -92,18 +100,22 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
       focusDownload.current = true
       setMaterial(saved)
     } catch (failure) {
-      if (signal.aborted) return
-      setError(failure instanceof ApiError ? failure.message : 'No hemos podido confirmar el adjunto.')
+      if (signal.aborted || (isAuthorizationError(failure) && requestSession !== sessionVersion.current)) return
+      setError(failure instanceof ApiError ? failure : 'No hemos podido confirmar el adjunto.')
       if (failure instanceof ApiError && failure.kind === 'conflict') await load(signal)
     } finally {
       savingNow.current = false
-      if (!signal.aborted) setSaving(false)
+      if (!signal.aborted) {
+        setSaving(false)
+        if (requestSession !== sessionVersion.current) void load(signal)
+      }
     }
   }
 
   async function download() {
     const signal = lifetime.current?.signal
     if (!material || !signal || signal.aborted || downloading) return
+    const requestSession = sessionVersion.current
     setDownloading(true)
     setError('')
     try {
@@ -116,7 +128,8 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
       link.click()
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (failure) {
-      if (!signal.aborted) setError(failure instanceof ApiError ? failure.message : 'La descarga se ha interrumpido.')
+      if (signal.aborted || (isAuthorizationError(failure) && requestSession !== sessionVersion.current)) return
+      setError(failure instanceof ApiError ? failure : 'La descarga se ha interrumpido.')
     } finally {
       if (!signal.aborted) setDownloading(false)
     }
@@ -165,6 +178,6 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
         onChange={() => clearFieldError('reference')} />
       <button id="attach-material" type="submit" className="primary-button" disabled={saving}>Adjuntar archivo</button>
     </form>)}
-    <div id="material-error" role="alert" className={error ? 'create-error' : undefined}>{error}</div>
+    <div id="material-error" role="alert" className={error ? 'create-error' : undefined}>{error instanceof ApiError ? error.message : error}</div>
   </section>
 }

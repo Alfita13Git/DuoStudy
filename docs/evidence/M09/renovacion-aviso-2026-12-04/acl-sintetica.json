@@ -1,0 +1,10 @@
+{
+  "plataforma": "Windows",
+  "copia_sintetica_bytes": 34,
+  "acl_protegida": true,
+  "reglas_de_acceso": 1,
+  "regla_explicita": true,
+  "lectura_permitida_solo_al_usuario_del_proceso": true,
+  "propietario_es_usuario_del_proceso": true,
+  "segunda_cuenta_ejecutada": false
+}

@@ -16,7 +16,7 @@ export type AnswerTarget = 'borrador' | 'confirmada'
 export class ApiError extends Error {
   constructor(
     message: string,
-    readonly kind: 'field' | 'connection' | 'server' | 'not-found' | 'conflict',
+    readonly kind: 'field' | 'connection' | 'server' | 'not-found' | 'conflict' | 'authorization',
     readonly fields: string[] = [],
   ) {
     super(message)
@@ -298,7 +298,7 @@ export async function getExerciseMaterial(
   subjectId: number, topicId: number, exerciseId: number, signal: AbortSignal,
 ): Promise<ExerciseMaterial | null> {
   const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'GET', undefined, signal, false, materialSessionHeaders())
-  if (response.status === 401) throw new ApiError(materialSessionMessage, 'server')
+  if (response.status === 401) throw new ApiError(materialSessionMessage, 'authorization')
   if (!response.ok) throw new ApiError('No hemos podido consultar el material.', 'server')
   const value: unknown = await response.json()
   return value === null ? null : parseMaterial(value)
@@ -323,7 +323,7 @@ export async function attachExerciseMaterial(
   const contenido_base64 = await encodeFile(file)
   const body = JSON.stringify({ nombre: file.name, referencia: reference, contenido_base64 })
   const response = await fetchCatalog(materialPath(subjectId, topicId, exerciseId), 'POST', body, signal, false, materialSessionHeaders())
-  if (response.status === 401) throw new ApiError(materialSessionMessage, 'server')
+  if (response.status === 401) throw new ApiError(materialSessionMessage, 'authorization')
   if (response.status === 409) throw new ApiError('El ejercicio ya tiene un adjunto.', 'conflict')
   if (response.status === 422 || response.status === 413) {
     const error: { detail?: unknown } | null = await response.json().catch(() => null)
@@ -415,7 +415,7 @@ export async function getExerciseMaterialFile(
     const problem: unknown = await response.json().catch(() => null)
     const detail = problem && typeof problem === 'object' && 'detail' in problem ? problem.detail : null
     if (typeof detail === 'string') {
-      throw new ApiError(detail, response.status === 409 ? 'conflict' : 'server')
+      throw new ApiError(detail, response.status === 409 ? 'conflict' : 'authorization')
     }
   }
   if (response.status === 404) throw new ApiError('La copia local del archivo no está disponible.', 'not-found')

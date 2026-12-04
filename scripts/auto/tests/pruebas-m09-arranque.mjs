@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, connect, freePort, launch, stop, until } from '../navegador.mjs';
@@ -193,9 +194,12 @@ try {
 const root = process.cwd();
 const evidence = resolve(process.argv[2]);
 const windows = process.platform === 'win32';
+const edgeAddressBar = process.argv.includes('--barra-edge');
+if (edgeAddressBar) assert.ok(windows, 'La prueba de la barra de Edge se ejecuta en Windows.');
 const chrome = chromium();
 const scratch = mkdtempSync(join(tmpdir(), 'DuoStudy-M09-arranque-'));
 const profile = join(scratch, 'chrome');
+const edgeInput = join(scratch, 'direccion-edge-de-prueba.txt');
 const python = join(root, windows ? 'backend/.venv/Scripts/python.exe' : 'backend/.venv/bin/python');
 const vite = join(root, 'frontend/node_modules/vite/bin/vite.js');
 const backend = join(root, 'backend');
@@ -221,7 +225,7 @@ async function pageHas(selector, text) {
 
 async function navigate(url) {
   const status = await tab.send('Page.navigate', { url });
-  if (status.errorText) throw new Error('Falló la navegación de prueba.');
+  if (status.errorText) throw new Error('Falló la navegación de prueba: ' + status.errorText);
 }
 
 async function createExercise(origin, authorization) {
@@ -261,16 +265,18 @@ async function capture(name) {
 }
 
 try {
-  browser = launch(chrome, ['--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-    '--no-first-run', '--disable-background-networking', '--disable-extensions', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank']);
+  browser = launch(chrome, [...(edgeAddressBar ? [] : ['--headless=new']), '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+    '--no-first-run', '--disable-background-networking', '--disable-extensions', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank'], { windowsHide: !edgeAddressBar });
   const port = await until(() => readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/u)[0], 'Chrome no arrancó');
   const debuggerRoot = 'http://127.0.0.1:' + port;
-  const [target] = await (await fetch(debuggerRoot + '/json/list')).json();
+  const target = edgeAddressBar
+    ? await (await fetch(debuggerRoot + '/json/new?about:blank', { method: 'PUT' })).json()
+    : (await (await fetch(debuggerRoot + '/json/list')).json())[0];
   tab = await connect(target.webSocketDebuggerUrl);
   await tab.send('Page.enable');
   results.navegador = (await tab.send('Browser.getVersion')).product;
 
-  if (windows) {
+  if (windows && !edgeAddressBar) {
     // Same preview backend, Vite and browser hand-off. The adapter keeps Chrome in the isolated test profile.
     process.env.LOCALAPPDATA = join(scratch, 'preview');
     let destination;
@@ -316,6 +322,7 @@ try {
   const exercise = await createExercise(origin, 'Bearer ' + firstSession);
   const exerciseHash = '#' + exercise.detail.slice(1);
   const topicHash = '#' + exercise.topic.slice(1);
+  if (edgeAddressBar) await tab.send('Page.bringToFront');
   await navigate(origin + '/' + topicHash);
   await pageHas('main h1', 'Matrices');
   await pageHas('a[aria-label="Abrir ejercicio Ejercicio de arranque"]');
@@ -370,12 +377,79 @@ try {
     fragmento_retirado: true, sesion_renovada_en_ejercicio: true, una_pulsacion_atras_vuelve_al_tema: true,
     entrada_de_historial_anadida: false, descarga_desde_el_boton: true, credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
 
+  // Restart the API with a different token without reloading the open exercise.
+  const rotatedSession = randomBytes(32).toString('hex');
+  await stop(api);
+  api = launch(python, ['-c', entrypoint, String(backPort)], {
+    cwd: backend, env: { ...env, DUOSTUDY_MATERIAL_SESSION: rotatedSession },
+  });
+  await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'La API con sesión nueva no arrancó', 15000);
+  const oldDownload = await fetch(origin + exercise.filePath + '/archivo', {
+    headers: { Authorization: 'Bearer ' + firstSession },
+  });
+  assert.equal(oldDownload.status, 401);
+  await tab.send('Runtime.evaluate', { expression: 'document.querySelector("#download-material").click()' });
+  await pageHas('#material-error', 'Abre DuoStudy con una sesión local autorizada para acceder al material.');
+  await capture('aviso-sesion-caducada.png');
+
+  const historyBeforeRotation = await tab.send('Page.getNavigationHistory');
+  if (edgeAddressBar) {
+    writeFileSync(edgeInput, origin + '/#material-session=' + rotatedSession, { flag: 'wx' });
+    console.log('EDGE_BARRA: ' + edgeInput);
+    await until(async () => {
+      const { result } = await tab.send('Runtime.evaluate', {
+        expression: 'sessionStorage.getItem("duostudy-material-session") === ' + JSON.stringify(rotatedSession),
+        returnByValue: true,
+      });
+      return result.value === true;
+    }, 'No se introdujo la sesión nueva en la barra de Edge.', 300000);
+  } else {
+    await tab.send('Runtime.evaluate', {
+      expression: 'location.hash = ' + JSON.stringify('#material-session=' + rotatedSession) + '; void 0',
+    });
+  }
+  await assertMaterial(origin, exercise.filePath);
+  await pageHas('main h1', 'Ejercicio de arranque');
+  const { result: cleanAlert } = await tab.send('Runtime.evaluate', {
+    expression: 'document.querySelector("#material-error").textContent.trim() === ""', returnByValue: true,
+  });
+  assert.equal(cleanAlert.value, true, 'El aviso 401 debe desaparecer al recuperar el adjunto con la sesión nueva.');
+  await capture('sesion-recuperada-sin-aviso.png');
+
+  const rotatedDownloads = join(scratch, 'descargas-renovadas');
+  mkdirSync(rotatedDownloads);
+  await tab.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: rotatedDownloads });
+  if (edgeAddressBar) {
+    console.log('EDGE_DESCARGAR');
+  } else {
+    await tab.send('Runtime.evaluate', { expression: 'document.querySelector("#download-material").click()' });
+  }
+  await until(() => readFileSync(join(rotatedDownloads, 'arranque.txt')).equals(Buffer.from(media)),
+    'La descarga con la sesión renovada no devolvió los bytes esperados.', edgeAddressBar ? 300000 : 15000);
+  const historyAfterRotation = await tab.send('Page.getNavigationHistory');
+  assert.equal(historyAfterRotation.currentIndex, historyBeforeRotation.currentIndex);
+  assert.equal(historyAfterRotation.entries.length, historyBeforeRotation.entries.length);
+  if (edgeAddressBar) {
+    console.log('EDGE_ATRAS');
+  } else {
+    await tab.send('Runtime.evaluate', { expression: 'history.back()' });
+  }
+  await until(async () => (await tab.send('Page.getNavigationHistory')).currentIndex === historyAfterRotation.currentIndex - 1,
+    'La navegación Atrás no retrocedió una sola entrada tras renovar.', edgeAddressBar ? 300000 : 15000);
+  await pageHas('main h1', 'Matrices');
+  await capture('tema-tras-renovar-y-volver.png');
+  results.pruebas.push({ nombre: 'Renovación tras un 401 real de descarga',
+    entrada_del_fragmento: edgeAddressBar ? 'barra de direcciones de Edge' : 'fragmento en la pestaña',
+    sin_sesion_vigente: 401, aviso_antes: true, aviso_despues: false, mismo_ejercicio: true,
+    una_pulsacion_atras_vuelve_al_tema: true, descarga_desde_el_boton: true, descarga: 200, bytes: Buffer.byteLength(media) });
+
   writeFileSync(join(evidence, 'resultado.json'), JSON.stringify(results, null, 2) + '\n', { flag: 'wx' });
   console.log('Reinicio interactivo comprobado en Chrome, sin registrar credenciales.');
 } finally {
+  rmSync(edgeInput, { force: true });
   tab?.close();
   await Promise.all([api, frontend, browser].filter(Boolean).map(stop));
   // The preview service children close their stdin when this test process exits.
-  process.exitCode ??= results.pruebas.length === (windows ? 2 : 1) ? 0 : 1;
+  process.exitCode ??= results.pruebas.length === (windows && !edgeAddressBar ? 3 : 2) ? 0 : 1;
   setImmediate(() => process.exit(process.exitCode));
 }
