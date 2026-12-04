@@ -1,0 +1,18 @@
+{
+  "plataforma": "linux",
+  "pruebas": [
+    {
+      "nombre": "API interactiva y misma pestaña",
+      "procesos": [
+        532,
+        590
+      ],
+      "fragmento_retirado": true,
+      "credencial_reintroducida": false,
+      "descarga": 200,
+      "sin_sesion": 401,
+      "bytes": 34
+    }
+  ],
+  "navegador": "Chrome/158.0.8127.107"
+}

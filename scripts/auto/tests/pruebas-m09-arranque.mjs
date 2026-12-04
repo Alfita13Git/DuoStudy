@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, connect, freePort, launch, stop, until } from '../navegador.mjs';
@@ -192,11 +192,11 @@ try {
 
 const root = process.cwd();
 const evidence = resolve(process.argv[2]);
-assert.equal(process.platform, 'win32');
+const windows = process.platform === 'win32';
 const chrome = chromium();
 const scratch = mkdtempSync(join(tmpdir(), 'DuoStudy-M09-arranque-'));
 const profile = join(scratch, 'chrome');
-const python = join(root, 'backend/.venv/Scripts/python.exe');
+const python = join(root, windows ? 'backend/.venv/Scripts/python.exe' : 'backend/.venv/bin/python');
 const vite = join(root, 'frontend/node_modules/vite/bin/vite.js');
 const backend = join(root, 'backend');
 const media = 'Adjunto sintético de arranque M09';
@@ -250,10 +250,10 @@ async function assertMaterial(origin, { detail, filePath }) {
   await pageHas('#download-material');
   assert.equal((await fetch(origin + filePath + '/archivo')).status, 401);
   const { result } = await tab.send('Runtime.evaluate', {
-    expression: '(async path => { const headers = {Authorization: "Bearer " + sessionStorage.getItem("duostudy-material-session")}; const response = await fetch(path, {headers}); return [response.status, await response.text()]; })(' + JSON.stringify(filePath + '/archivo') + ')',
+    expression: '(async path => { const headers = {Authorization: "Bearer " + sessionStorage.getItem("duostudy-material-session")}; const response = await fetch(path, {headers}); return [response.status, Array.from(new Uint8Array(await response.arrayBuffer()))]; })(' + JSON.stringify(filePath + '/archivo') + ')',
     awaitPromise: true, returnByValue: true,
   });
-  assert.deepEqual(result.value, [200, media]);
+  assert.deepEqual(result.value, [200, [...Buffer.from(media)]]);
 }
 
 async function capture(name) {
@@ -263,34 +263,41 @@ async function capture(name) {
 
 try {
   browser = launch(chrome, ['--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
-    '--no-first-run', '--disable-background-networking', '--disable-extensions', '--user-data-dir=' + profile, 'about:blank']);
+    '--no-first-run', '--disable-background-networking', '--disable-extensions', '--window-size=1280,900', '--user-data-dir=' + profile, 'about:blank']);
   const port = await until(() => readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split(/\r?\n/u)[0], 'Chrome no arrancó');
   const debuggerRoot = 'http://127.0.0.1:' + port;
   const [target] = await (await fetch(debuggerRoot + '/json/list')).json();
   tab = await connect(target.webSocketDebuggerUrl);
   await tab.send('Page.enable');
+  results.navegador = (await tab.send('Browser.getVersion')).product;
 
-  // Same preview backend, Vite and browser hand-off. The adapter keeps Chrome in the isolated test profile.
-  process.env.LOCALAPPDATA = join(scratch, 'preview');
-  let destination;
-  const preview = createPreview(root, join(scratch, 'logs'), 'arranque-test', async (url) => {
-    destination = new URL(url);
-    await navigate(url);
-  });
-  assert.equal(await preview(), undefined);
-  await pageHas('main h1');
-  const previewSession = 'Bearer ' + destination.hash.split('=')[1];
-  await assertMaterial(destination.origin, await createExercise(destination.origin, previewSession));
-  await capture('vista-previa.png');
-  results.pruebas.push({ nombre: 'Vista previa', formulario: 'adjunto visible', descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
+  if (windows) {
+    // Same preview backend, Vite and browser hand-off. The adapter keeps Chrome in the isolated test profile.
+    process.env.LOCALAPPDATA = join(scratch, 'preview');
+    let destination;
+    const preview = createPreview(root, join(scratch, 'logs'), 'arranque-test', async (url) => {
+      destination = new URL(url);
+      await navigate(url);
+    });
+    assert.equal(await preview(), undefined);
+    await pageHas('main h1');
+    const previewSession = 'Bearer ' + destination.hash.split('=')[1];
+    await assertMaterial(destination.origin, await createExercise(destination.origin, previewSession));
+    await capture('vista-previa.png');
+    results.pruebas.push({ nombre: 'Vista previa', formulario: 'adjunto visible', descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
+    process.env.LOCALAPPDATA = originalHome;
+  }
 
-  // Only the terminal flag is simulated. Both child processes use the normal app and the real Windows vault.
-  process.env.LOCALAPPDATA = originalHome;
+  // Each API process uses its native credential store. Only the interactive terminal flag is simulated.
   const backPort = await freePort();
   const frontPort = await freePort();
   const origin = 'http://127.0.0.1:' + frontPort;
   const env = { ...process.env, DUOSTUDY_DB_PATH: join(scratch, 'interactiva.sqlite3'),
     DUOSTUDY_MATERIALS_PATH: join(scratch, 'materiales-interactivos'), PYTHONIOENCODING: 'utf-8' };
+  if (!windows) {
+    env.HOME = join(scratch, 'home');
+    mkdirSync(env.HOME, { mode: 0o700 });
+  }
   const migration = launch(python, ['-m', 'app.migrate'], { cwd: backend, env });
   const done = await new Promise(done => migration.child.once('close', done));
   assert.equal(done, 0);
@@ -307,6 +314,10 @@ try {
   await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'El frontend interactivo no arrancó', 15000);
   await navigate(origin + '/#material-session=' + firstSession);
   await pageHas('main h1');
+  const { result: fragment } = await tab.send('Runtime.evaluate', {
+    expression: 'location.hash.startsWith("#material-session=")', returnByValue: true,
+  });
+  assert.equal(fragment.value, false);
   const exercise = await createExercise(origin, 'Bearer ' + firstSession);
   await assertMaterial(origin, exercise);
   const firstPid = api.child.pid;
@@ -320,14 +331,14 @@ try {
   await assertMaterial(origin, exercise);
   await capture('misma-pestana-tras-reinicio.png');
   results.pruebas.push({ nombre: 'API interactiva y misma pestaña', procesos: [firstPid, secondPid],
-    credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
+    fragmento_retirado: true, credencial_reintroducida: false, descarga: 200, sin_sesion: 401, bytes: Buffer.byteLength(media) });
 
   writeFileSync(join(evidence, 'resultado.json'), JSON.stringify(results, null, 2) + '\n', { flag: 'wx' });
-  console.log('Vista previa y reinicio interactivo comprobados en Chrome, sin registrar credenciales.');
+  console.log('Reinicio interactivo comprobado en Chrome, sin registrar credenciales.');
 } finally {
   tab?.close();
   await Promise.all([api, frontend, browser].filter(Boolean).map(stop));
   // The preview service children close their stdin when this test process exits.
-  process.exitCode ??= results.pruebas.length === 2 ? 0 : 1;
+  process.exitCode ??= results.pruebas.length === (windows ? 2 : 1) ? 0 : 1;
   setImmediate(() => process.exit(process.exitCode));
 }

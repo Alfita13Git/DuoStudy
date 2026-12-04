@@ -48,8 +48,13 @@ $env:DUOSTUDY_API_TARGET = 'http://127.0.0.1:8765'
 npm run dev
 ```
 
-Abrir [DuoStudy local](http://127.0.0.1:5173). El formulario crea asignaturas
-mediante la API; pulsar una tarjeta la selecciona. La selección es temporal
+Para abrir DuoStudy con acceso a los adjuntos, copia el fragmento
+`#material-session=…` que muestra la primera terminal y añádelo a
+`http://127.0.0.1:5173/`. Abre esa dirección en la pestaña que vayas a usar.
+El fragmento autoriza esa pestaña y desaparece de la barra de direcciones.
+
+El formulario crea asignaturas mediante la API. Al pulsar una tarjeta, la
+asignatura queda seleccionada. La selección es temporal
 y se restablece al recargar, mientras que las asignaturas siguen en SQLite.
 Los nombres se recortan y no pueden quedar vacíos ni contener un carácter nulo.
 La API conserva la validación definitiva y permite nombres repetidos.
