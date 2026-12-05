@@ -56,6 +56,11 @@ con el certificado y su clave privada en PEM. La clave debe quedar en
 una carpeta privada fuera del frontend. La vista previa del panel y
 las pruebas de navegador también usan `DUOSTUDY_TLS_CA`, el certificado
 público que valida el origen. El lanzador no instala certificados.
+El panel y el lanzador habitual publican el frontend compilado de
+`frontend/dist`. El arranque HTTPS exige que los directorios de
+adjuntos, incluidos los antiguos que pueda recuperar, queden fuera
+del árbol publicado. La raíz personalizada se usa en las pruebas
+aisladas.
 
 ```powershell
 npm --prefix frontend run build

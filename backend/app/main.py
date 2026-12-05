@@ -44,6 +44,9 @@ async def validation_error_handler(_request: Request, error: RequestValidationEr
 
 
 def create_app(db_path: Path | None = None, *, frontend: Path | None = None) -> FastAPI:
+    if frontend is not None:
+        frontend = frontend.resolve()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         path = database_path(db_path)
@@ -58,16 +61,27 @@ def create_app(db_path: Path | None = None, *, frontend: Path | None = None) -> 
             try:
                 app.state.materials_path = materials_path(path)
             except (ValueError, OSError, RuntimeError):
+                if frontend is not None:
+                    raise
                 logger.warning("No se pudo configurar el almacén de materiales.", exc_info=True)
             if app.state.materials_path is not None:
                 try:
                     app.state.legacy_materials_path = legacy_materials_path(path)
                 except (ValueError, OSError, RuntimeError):
+                    if frontend is not None:
+                        raise
                     logger.warning("No se pudo configurar el almacén de materiales anteriores.", exc_info=True)
                 legacy = app.state.legacy_materials_path
+                sources = (legacy, *nearby_legacy_materials_paths(legacy))
+                if frontend is not None:
+                    for storage in (app.state.materials_path, *sources):
+                        if storage is not None and (
+                            storage.is_relative_to(frontend) or frontend.is_relative_to(storage)
+                        ):
+                            raise RuntimeError("El almacén de adjuntos debe quedar fuera de la raíz publicada.")
                 try:
                     recover_legacy_materials(
-                        engine, app.state.materials_path, (legacy, *nearby_legacy_materials_paths(legacy)),
+                        engine, app.state.materials_path, sources,
                     )
                 except DBAPIError:
                     logger.warning("No se pudo recuperar el inventario de materiales anteriores.", exc_info=True)

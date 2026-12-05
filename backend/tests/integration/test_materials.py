@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app import main
 from app.db import config
 from app.db.config import materials_path
-from app.db.migrations import migration_config
+from app.db.migrations import migration_config, upgrade_database
 from app.db.models import MAX_MATERIAL_BYTES, MaterialEjercicio
 from app.main import create_app
 from app.modules.catalog import materials
@@ -717,3 +717,23 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
         assert not shared.exists()
     else:
         assert list(shared.iterdir()) == [shared / legacy.name]
+
+
+@pytest.mark.parametrize("configured_store", ["current", "legacy"])
+def test_https_launcher_rejects_an_attachment_store_under_its_static_root(tmp_path, monkeypatch, configured_store):
+    frontend = tmp_path / "sitio-personalizado"
+    frontend.mkdir()
+    (frontend / "index.html").write_text("<h1>DuoStudy</h1>", encoding="utf-8")
+    store = frontend / "copias"
+    store.mkdir()
+    local = tmp_path / "local"
+    db = local / "DuoStudy" / "duostudy.sqlite3"
+    monkeypatch.setenv("LOCALAPPDATA", str(local))
+    monkeypatch.delenv("DUOSTUDY_DB_PATH")
+    monkeypatch.delenv("DUOSTUDY_MATERIALS_PATH")
+    configured = "DUOSTUDY_MATERIALS_PATH" if configured_store == "current" else "DUOSTUDY_LEGACY_MATERIALS_PATH"
+    monkeypatch.setenv(configured, str(store))
+    upgrade_database(db)
+    with pytest.raises(RuntimeError, match="almacén de adjuntos.*raíz publicada"):
+        with TestClient(create_app(frontend=frontend), base_url="https://127.0.0.1"):
+            pass

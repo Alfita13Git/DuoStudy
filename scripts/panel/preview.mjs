@@ -11,6 +11,8 @@ import { promisify } from 'node:util';
 const run = promisify(execFile);
 const loopback = '127.0.0.1';
 const previewLogName = 'vista-previa.log';
+// Allow the EOF-managed API's TLS shutdown and lifespan cleanup to finish.
+const shutdownDeadlineMs = 4000;
 
 function pythonSources(directory) {
   return readdirSync(directory, { recursive: true, withFileTypes: true })
@@ -52,7 +54,7 @@ async function stop(service) {
     service.child.stdin.end();
     const timer = new AbortController();
     try {
-      await Promise.race([service.done, delay(2000, undefined, { signal: timer.signal })]);
+      await Promise.race([service.done, delay(shutdownDeadlineMs, undefined, { signal: timer.signal })]);
     } finally {
       timer.abort();
     }
