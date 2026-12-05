@@ -248,6 +248,10 @@ def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
     from app import main
 
     path, _ = exercise_material_paths
+    frontend = db_path.parent / "frontend-compilado"
+    frontend.mkdir()
+    (frontend / "index.html").write_text("<h1>DuoStudy</h1>", encoding="utf-8")
+    material = "/api" + path
     monkeypatch.setenv("DUOSTUDY_DB_PATH", str(db_path))
     monkeypatch.delenv("DUOSTUDY_MATERIAL_SESSION")
     monkeypatch.setattr(main, "sys", SimpleNamespace(stdout=SimpleNamespace(isatty=lambda: True)))
@@ -262,25 +266,29 @@ def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
         monkeypatch.setattr(main, "interactive_material_session", session_for_database)
     else:
         monkeypatch.setenv("HOME", str(db_path.parent))
-    with TestClient(create_app()) as local:
+    with TestClient(create_app()) as development:
+        assert not capsys.readouterr().out
+        assert development.get(path).status_code == 401
+
+    with TestClient(create_app(frontend=frontend), base_url="https://127.0.0.1") as local:
         line = capsys.readouterr().out.strip()
         assert "://" not in line
         token = line.split("#material-session=", 1)[1]
         assert len(bytes.fromhex(token)) == 32
         local.headers["Authorization"] = f"Bearer {token}"
         assert client.get(path).json() is None
-        assert upload(local, path).status_code == 201
-        assert local.get(path + "/archivo").content == b"material\x00\xff\r\n"
+        assert upload(local, material).status_code == 201
+        assert local.get(material + "/archivo").content == b"material\x00\xff\r\n"
 
-    with TestClient(create_app()) as restarted:
+    with TestClient(create_app(frontend=frontend), base_url="https://127.0.0.1") as restarted:
         new_token = capsys.readouterr().out.strip().split("#material-session=", 1)[1]
         assert new_token == token
-        download = path + "/archivo"
-        assert restarted.get(path).status_code == 401
+        download = material + "/archivo"
+        assert restarted.get(material).status_code == 401
         assert restarted.get(download).status_code == 401
-        assert restarted.get(path, headers={"Authorization": "Bearer w1." + "a" * 64}).status_code == 401
+        assert restarted.get(material, headers={"Authorization": "Bearer w1." + "a" * 64}).status_code == 401
         restarted.headers["Authorization"] = f"Bearer {token}"
-        assert restarted.get(path).status_code == 200
+        assert restarted.get(material).status_code == 200
         assert restarted.get(download).content == b"material\x00\xff\r\n"
 
     if os.name != "nt":
@@ -289,8 +297,8 @@ def test_interactive_session_uses_a_private_fragment_and_recovers_after_restart(
         [credential] = directory.iterdir()
         assert credential.stat().st_mode & 0o077 == 0
         credential.chmod(0o644)
-        with TestClient(create_app()) as unsafe:
-            assert unsafe.get(path, headers={"Authorization": f"Bearer {token}"}).status_code == 401
+        with TestClient(create_app(frontend=frontend), base_url="https://127.0.0.1") as unsafe:
+            assert unsafe.get(material, headers={"Authorization": f"Bearer {token}"}).status_code == 401
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Requiere el mutex nativo de Windows")

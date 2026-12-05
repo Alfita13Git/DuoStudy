@@ -9,6 +9,7 @@ import sys
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import DBAPIError
 
 from app.db.config import (
@@ -42,7 +43,7 @@ async def validation_error_handler(_request: Request, error: RequestValidationEr
     return JSONResponse(status_code=422, content={"detail": detail})
 
 
-def create_app(db_path: Path | None = None) -> FastAPI:
+def create_app(db_path: Path | None = None, *, frontend: Path | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         path = database_path(db_path)
@@ -71,7 +72,7 @@ def create_app(db_path: Path | None = None) -> FastAPI:
                 except DBAPIError:
                     logger.warning("No se pudo recuperar el inventario de materiales anteriores.", exc_info=True)
             token = environ.get("DUOSTUDY_MATERIAL_SESSION", "")
-            if not token and db_path is None and sys.stdout.isatty():
+            if not token and frontend is not None and db_path is None and sys.stdout.isatty():
                 scope = sha256(str(path).encode("utf-8")).hexdigest()
                 try:
                     token = interactive_material_session(scope)
@@ -90,7 +91,11 @@ def create_app(db_path: Path | None = None) -> FastAPI:
 
     application = FastAPI(title="DuoStudy — Catálogo académico", version="0.9.0", lifespan=lifespan)
     application.add_exception_handler(RequestValidationError, validation_error_handler)
-    application.include_router(router)
+    if frontend is None:
+        application.include_router(router)
+    else:
+        application.include_router(router, prefix="/api")
+        application.mount("/", StaticFiles(directory=frontend, html=True))
     return application
 
 

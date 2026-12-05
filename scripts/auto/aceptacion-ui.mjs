@@ -129,7 +129,7 @@ async function run(id, destination) {
       }
     }
     if (runnable.length) {
-      session = await createBrowserSession(root, directory);
+      session = await createBrowserSession(root, directory, { secure: id === 'M09' });
       for (const { id: number, sha256: fingerprint, steps } of runnable) {
         let index = 0;
         try {

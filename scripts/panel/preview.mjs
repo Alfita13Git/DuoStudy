@@ -1,29 +1,15 @@
 import { execFile, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync } from 'node:fs';
+import { get } from 'node:https';
 import { createServer } from 'node:net';
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
 const loopback = '127.0.0.1';
-const backendWorker = [
-  'import sys, threading, uvicorn',
-  'server = uvicorn.Server(uvicorn.Config("app.main:app", host="127.0.0.1", port=int(sys.argv[1]), access_log=False))',
-  'def stop():',
-  '    sys.stdin.readline()',
-  '    server.should_exit = True',
-  'threading.Thread(target=stop, daemon=True).start()',
-  'server.run()',
-].join('\n');
-const frontendWorker = [
-  "process.stdin.once('end', () => process.exit(0));",
-  'process.stdin.resume();',
-  'await import(process.argv[1]);',
-].join('\n');
 const previewLogName = 'vista-previa.log';
 
 function pythonSources(directory) {
@@ -75,13 +61,14 @@ async function stop(service) {
   await service.done;
 }
 
-async function responds(url) {
-  try {
-    const result = await fetch(url + '/api/asignaturas', { signal: AbortSignal.timeout(800), redirect: 'error' });
-    return result.ok && Array.isArray(await result.json());
-  } catch {
-    return false;
-  }
+function responds(url, ca) {
+  return new Promise(resolve => {
+    const request = get(url + '/api/asignaturas', { ca, signal: AbortSignal.timeout(800) }, response => {
+      response.resume();
+      resolve(response.statusCode === 200);
+    });
+    request.once('error', () => resolve(false));
+  });
 }
 
 async function openPreviewBrowser(url) {
@@ -100,7 +87,7 @@ export function createPreview(root, logDir, checkout, launchBrowser = openPrevie
   const backend = join(root, 'backend');
   const frontend = join(root, 'frontend');
   const python = join(backend, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python');
-  const vite = join(frontend, 'node_modules', 'vite', 'bin', 'vite.js');
+  const index = join(frontend, 'dist', 'index.html');
   const logFile = join(logDir, previewLogName);
   const userData = process.platform === 'win32' ? process.env.LOCALAPPDATA : process.env.XDG_DATA_HOME;
   const dataRoot = join(userData && isAbsolute(userData) ? userData : join(homedir(), '.local', 'share'),
@@ -109,13 +96,18 @@ export function createPreview(root, logDir, checkout, launchBrowser = openPrevie
   let opening;
 
   async function open() {
-    if (!existsSync(python) || !existsSync(vite)) {
-      throw new Error('Falta preparar el frontend o el entorno Python. Sigue las instrucciones de arranque de DuoStudy en README.md.');
+    if (!existsSync(python) || !existsSync(index)) {
+      throw new Error('Falta compilar el frontend o preparar el entorno Python. Sigue las instrucciones de arranque de DuoStudy en README.md.');
     }
+    const caPath = process.env.DUOSTUDY_TLS_CA;
+    if (!caPath || !process.env.DUOSTUDY_TLS_CERT || !process.env.DUOSTUDY_TLS_KEY) {
+      throw new Error('Configura la identidad HTTPS local de DuoStudy antes de abrir la vista previa.');
+    }
+    const ca = readFileSync(caPath);
     const migrations = join(backend, 'migrations');
     const schema = fingerprint(pythonSources(join(migrations, 'versions'))).slice(0, 16);
-    const source = fingerprint([...pythonSources(join(backend, 'app')), ...pythonSources(migrations)]);
-    if (current?.source === source && current.services.every(alive) && await responds(current.url)) return current;
+    const source = fingerprint([...pythonSources(join(backend, 'app')), ...pythonSources(migrations), index, caPath, process.env.DUOSTUDY_TLS_CERT]);
+    if (current?.source === source && current.services.every(alive) && await responds(current.url, ca)) return current;
     if (current) {
       await Promise.all(current.services.map(stop));
       current = undefined;
@@ -130,21 +122,15 @@ export function createPreview(root, logDir, checkout, launchBrowser = openPrevie
     const log = openSync(logFile, 'a');
     const services = [];
     try {
-      const backPort = await availablePort();
-      let frontPort = await availablePort();
-      while (frontPort === backPort) frontPort = await availablePort();
-      const url = 'http://' + loopback + ':' + frontPort;
+      const port = await availablePort();
+      const url = 'https://' + loopback + ':' + port;
       const migrated = await run(python, ['-m', 'app.migrate'], { cwd: backend, env, windowsHide: true, timeout: 30000 });
       if (migrated.stderr) appendFileSync(log, migrated.stderr);
-      services.push(startService(python, ['-c', backendWorker, String(backPort)], backend,
+      services.push(startService(python, ['-m', 'app.serve_local', '--port', String(port), '--stop-on-eof'], backend,
         { ...env, DUOSTUDY_MATERIAL_SESSION: materialSession }, log));
-      const proxyEnv = { ...env, DUOSTUDY_API_TARGET: 'http://' + loopback + ':' + backPort };
-      services.push(startService(process.execPath, ['--input-type=module', '-e', frontendWorker,
-        pathToFileURL(vite).href, '--host', loopback, '--port', String(frontPort), '--strictPort'],
-      frontend, proxyEnv, log));
       const deadline = Date.now() + 15000;
       while (Date.now() < deadline && services.every(alive)) {
-        if (await responds(url) && services.every(alive)) {
+        if (await responds(url, ca) && services.every(alive)) {
           current = { url, materialSession, source, services };
           return current;
         }

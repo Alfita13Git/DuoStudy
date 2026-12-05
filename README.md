@@ -48,10 +48,27 @@ $env:DUOSTUDY_API_TARGET = 'http://127.0.0.1:8765'
 npm run dev
 ```
 
-Para abrir DuoStudy con acceso a los adjuntos, copia el fragmento
-`#material-session=…` que muestra la primera terminal y añádelo a
-`http://127.0.0.1:5173/`. Abre esa dirección en la pestaña que vayas a usar.
-El fragmento autoriza esa pestaña y desaparece de la barra de direcciones.
+Para trabajar con adjuntos, usa el lanzador HTTPS de origen único. Se
+requiere una identidad TLS de DuoStudy válida para `127.0.0.1` y de
+confianza para Chrome o Edge en la cuenta Windows que ejecuta la app.
+Configura las rutas absolutas `DUOSTUDY_TLS_CERT` y `DUOSTUDY_TLS_KEY`
+con el certificado y su clave privada en PEM. La clave debe quedar en
+una carpeta privada fuera del frontend. La vista previa del panel y
+las pruebas de navegador también usan `DUOSTUDY_TLS_CA`, el certificado
+público que valida el origen. El lanzador no instala certificados.
+
+```powershell
+npm --prefix frontend run build
+Set-Location ./backend
+& ./.venv/Scripts/python.exe -m app.migrate
+& ./.venv/Scripts/python.exe -m app.serve_local
+```
+
+Abre `https://127.0.0.1:8000/` con el fragmento `#material-session=…`
+que muestra el arranque interactivo. El navegador debe validar el
+certificado antes de cargar la página. El frontend retira el fragmento y
+usa esa sesión únicamente en HTTPS. El modo HTTP de desarrollo sirve
+para el resto del flujo de estudio.
 
 El formulario crea asignaturas mediante la API. Al pulsar una tarjeta, la
 asignatura queda seleccionada. La selección es temporal

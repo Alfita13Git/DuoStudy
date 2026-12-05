@@ -4,7 +4,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium, connect, freePort, launch, stop, until } from '../navegador.mjs';
+import { chromium, connect, fetchTrusted, freePort, launch, stop, until } from '../navegador.mjs';
 import { createPreview } from '../../panel/preview.mjs';
 import { buildExecutionPlan } from '../../panel/models.mjs';
 
@@ -201,7 +201,10 @@ const scratch = mkdtempSync(join(tmpdir(), 'DuoStudy-M09-arranque-'));
 const profile = join(scratch, 'chrome');
 const edgeInput = join(scratch, 'direccion-edge-de-prueba.txt');
 const python = join(root, windows ? 'backend/.venv/Scripts/python.exe' : 'backend/.venv/bin/python');
-const vite = join(root, 'frontend/node_modules/vite/bin/vite.js');
+assert.ok(process.env.DUOSTUDY_TLS_CA && process.env.DUOSTUDY_TLS_CERT && process.env.DUOSTUDY_TLS_KEY,
+  'Configura la identidad HTTPS local para verificar el arranque de M09.');
+const ca = readFileSync(process.env.DUOSTUDY_TLS_CA);
+const localFetch = (url, init) => fetchTrusted(url, ca, init);
 const backend = join(root, 'backend');
 const media = 'Adjunto sintético de arranque M09';
 const originalHome = process.env.LOCALAPPDATA;
@@ -210,7 +213,6 @@ const results = { plataforma: process.platform, pruebas: [] };
 let tab;
 let browser;
 let api;
-let frontend;
 
 async function pageHas(selector, text) {
   const expression = JSON.stringify([selector, text]);
@@ -230,7 +232,7 @@ async function navigate(url) {
 
 async function createExercise(origin, authorization, withMaterial = true) {
   const req = async (path, body) => {
-    const response = await fetch(origin + path, {
+    const response = await localFetch(origin + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: authorization },
       body: JSON.stringify(body),
     });
@@ -253,7 +255,7 @@ async function createExercise(origin, authorization, withMaterial = true) {
 async function assertMaterial(origin, filePath) {
   await pageHas('#material-name', 'arranque.txt');
   await pageHas('#download-material');
-  assert.equal((await fetch(origin + filePath + '/archivo')).status, 401);
+  assert.equal((await localFetch(origin + filePath + '/archivo')).status, 401);
   const { result } = await tab.send('Runtime.evaluate', {
     expression: '(async path => { const headers = {Authorization: "Bearer " + sessionStorage.getItem("duostudy-material-session")}; const response = await fetch(path, {headers}); return [response.status, Array.from(new Uint8Array(await response.arrayBuffer()))]; })(' + JSON.stringify(filePath + '/archivo') + ')',
     awaitPromise: true, returnByValue: true,
@@ -279,7 +281,7 @@ try {
   results.navegador = (await tab.send('Browser.getVersion')).product;
 
   if (windows && !edgeAddressBar) {
-    // Same preview backend, Vite and browser hand-off. The adapter keeps Chrome in the isolated test profile.
+    // Same HTTPS preview backend and browser hand-off. The adapter keeps Chrome in the isolated test profile.
     process.env.LOCALAPPDATA = join(scratch, 'preview');
     let destination;
     const preview = createPreview(root, join(scratch, 'logs'), 'arranque-test', async (url) => {
@@ -299,8 +301,7 @@ try {
 
   // Each API process uses its native credential store. Only the interactive terminal flag is simulated.
   const backPort = await freePort();
-  const frontPort = await freePort();
-  const origin = 'http://127.0.0.1:' + frontPort;
+  const origin = 'https://127.0.0.1:' + backPort;
   const env = { ...process.env, DUOSTUDY_DB_PATH: join(scratch, 'interactiva.sqlite3'),
     DUOSTUDY_MATERIALS_PATH: join(scratch, 'materiales-interactivos'), PYTHONIOENCODING: 'utf-8' };
   if (!windows) {
@@ -310,17 +311,14 @@ try {
   const migration = launch(python, ['-m', 'app.migrate'], { cwd: backend, env });
   const done = await new Promise(done => migration.child.once('close', done));
   assert.equal(done, 0);
-  const entrypoint = 'import sys, uvicorn; sys.stdout.isatty=lambda: True; uvicorn.run("app.main:app", host="127.0.0.1", port=int(sys.argv[1]), access_log=False)';
+  const entrypoint = 'import sys; sys.stdout.isatty=lambda: True; from app.serve_local import main; main()';
   async function startInteractive() {
-    api = launch(python, ['-c', entrypoint, String(backPort)], { cwd: backend, env });
+    api = launch(python, ['-c', entrypoint, '--port', String(backPort)], { cwd: backend, env });
     return until(() => api.log().match(/#material-session=([a-f0-9]{64})/u)?.[1], 'No se obtuvo una sesión interactiva privada.', 15000);
   }
 
   const firstSession = await startInteractive();
-  frontend = launch(process.execPath, [vite, '--host', '127.0.0.1', '--port', String(frontPort), '--strictPort'], {
-    cwd: join(root, 'frontend'), env: { ...env, DUOSTUDY_API_TARGET: 'http://127.0.0.1:' + backPort },
-  });
-  await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'El frontend interactivo no arrancó', 15000);
+  await until(async () => (await localFetch(origin + '/api/asignaturas')).ok, 'El origen HTTPS no arrancó', 15000);
   const exercise = await createExercise(origin, 'Bearer ' + firstSession);
   const exerciseHash = '#' + exercise.detail.slice(1);
   const topicHash = '#' + exercise.topic.slice(1);
@@ -372,7 +370,7 @@ try {
   const secondPid = api.child.pid;
   assert.notEqual(firstPid, secondPid);
   await tab.send('Page.reload', { ignoreCache: true });
-  await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'La API no volvió a responder', 15000);
+  await until(async () => (await localFetch(origin + '/api/asignaturas')).ok, 'La API no volvió a responder', 15000);
   await assertMaterial(origin, exercise.filePath);
   await capture('misma-pestana-tras-reinicio.png');
   results.pruebas.push({ nombre: 'API interactiva y misma pestaña', procesos: [firstPid, secondPid],
@@ -382,11 +380,11 @@ try {
   // Restart the API with a different token without reloading the open exercise.
   const rotatedSession = randomBytes(32).toString('hex');
   await stop(api);
-  api = launch(python, ['-c', entrypoint, String(backPort)], {
+  api = launch(python, ['-c', entrypoint, '--port', String(backPort)], {
     cwd: backend, env: { ...env, DUOSTUDY_MATERIAL_SESSION: rotatedSession },
   });
-  await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'La API con sesión nueva no arrancó', 15000);
-  const oldDownload = await fetch(origin + exercise.filePath + '/archivo', {
+  await until(async () => (await localFetch(origin + '/api/asignaturas')).ok, 'La API con sesión nueva no arrancó', 15000);
+  const oldDownload = await localFetch(origin + exercise.filePath + '/archivo', {
     headers: { Authorization: 'Bearer ' + firstSession },
   });
   assert.equal(oldDownload.status, 401);
@@ -464,10 +462,10 @@ try {
   // Hold the real, successful GET until the loading state has rendered.
   const finalSession = randomBytes(32).toString('hex');
   await stop(api);
-  api = launch(python, ['-c', entrypoint, String(backPort)], {
+  api = launch(python, ['-c', entrypoint, '--port', String(backPort)], {
     cwd: backend, env: { ...env, DUOSTUDY_MATERIAL_SESSION: finalSession },
   });
-  await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'La API con la segunda sesión nueva no arrancó', 15000);
+  await until(async () => (await localFetch(origin + '/api/asignaturas')).ok, 'La API con la segunda sesión nueva no arrancó', 15000);
   await tab.send('Runtime.evaluate', {
     expression: '((path, fragment) => {' +
       ' const originalFetch = window.fetch;' +
@@ -502,7 +500,7 @@ try {
   await tab.send('Runtime.evaluate', { expression: 'document.querySelector("#attach-material").click()' });
   await pageHas('#material-name', 'adjunto-pendiente.txt');
   await pageHas('#material-saved-reference', draftReference);
-  const sentCopy = await fetch(origin + emptyExercise.filePath + '/archivo', {
+  const sentCopy = await localFetch(origin + emptyExercise.filePath + '/archivo', {
     headers: { Authorization: 'Bearer ' + finalSession },
   });
   assert.equal(sentCopy.status, 200);
@@ -517,7 +515,7 @@ try {
 } finally {
   rmSync(edgeInput, { force: true });
   tab?.close();
-  await Promise.all([api, frontend, browser].filter(Boolean).map(stop));
+  await Promise.all([api, browser].filter(Boolean).map(stop));
   // The preview service children close their stdin when this test process exits.
   process.exitCode ??= results.pruebas.length === (windows && !edgeAddressBar ? 4 : 3) ? 0 : 1;
   setImmediate(() => process.exit(process.exitCode));

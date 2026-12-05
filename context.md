@@ -2,9 +2,9 @@
 
 ## Módulo en curso
 
-M09, **Adjuntar material local**, está detenido en fase 5. Pasaron las
-comprobaciones dirigidas de doble envío y copia ausente. La reproducción
-en POSIX queda registrada a la espera de decidir el alcance por sistema.
+M09, **Adjuntar material local**, está detenido en fase 5. El transporte
+HTTPS de origen único pasó las pruebas con CA explícita y rechazó
+certificados no confiables en Chrome y Edge.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
 [las revisiones](docs/reviews/M09.md).
 
@@ -59,10 +59,8 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Resolver si el cierre de M09 incluye el backend POSIX. Ubuntu bajo WSL
-reprodujo el alta de una copia que el propietario no puede descargar.
-Las pruebas dirigidas de doble envío y copia ausente pasaron.
-La ficha exige comprobar el aislamiento desde una segunda cuenta
-estándar de Windows y el usuario aplazó esa comprobación.
-[Resultados dirigidos](docs/evidence/M09/controles-dirigidos-2026-12-05/resultado.json).
-M10 queda pendiente.
+Con la confianza TLS autorizada en Windows, comprobar arranque y
+descarga de adjuntos con Chrome y Edge usando datos sintéticos.
+Queda pendiente la aceptación de navegador del nuevo candidato. La
+prueba manual de segunda cuenta sigue retirada. POSIX continúa como
+compatibilidad pendiente. M10 queda pendiente.

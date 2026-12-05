@@ -3,6 +3,7 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { request as httpsRequest } from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -45,6 +46,23 @@ async function freePort() {
 
 async function fetchLocal(url, init = {}) {
   return fetch(url, { redirect: 'error', signal: AbortSignal.timeout(2000), ...init });
+}
+
+function fetchTrusted(url, ca, { method = 'GET', headers, body } = {}) {
+  const local = new URL(url);
+  ok(local.protocol === 'https:' && local.hostname === localHost, 'Se requiere HTTPS de loopback.');
+  return new Promise((resolveResponse, reject) => {
+    const request = httpsRequest(local, { ca, method, headers, signal: AbortSignal.timeout(2000) }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('error', reject);
+      response.on('end', () => resolveResponse(new Response(
+        response.statusCode === 204 ? null : Buffer.concat(chunks), { status: response.statusCode, headers: response.headers },
+      )));
+    });
+    request.on('error', reject);
+    request.end(body);
+  });
 }
 
 function launch(exe, args, options) {
@@ -157,13 +175,16 @@ async function connect(debuggerUrl) {
   };
 }
 
-export async function createBrowserSession(root, evidence) {
+export async function createBrowserSession(root, evidence, { secure = false } = {}) {
   const chrome = chromium();
   const frontendRoot = join(root, 'frontend');
   const backendRoot = join(root, 'backend');
   const python = join(backendRoot, process.platform === 'win32' ? '.venv/Scripts/python.exe' : '.venv/bin/python');
   const vite = join(frontendRoot, 'node_modules/vite/bin/vite.js');
   ok(existsSync(python) && existsSync(vite), 'Prepara backend/.venv y frontend/node_modules para ejecutar la aceptación UI.');
+  const tls = Object.fromEntries(['DUOSTUDY_TLS_CA', 'DUOSTUDY_TLS_CERT', 'DUOSTUDY_TLS_KEY']
+    .map(name => [name, process.env[name]]));
+  if (secure) ok(Object.values(tls).every(Boolean), 'Configura la identidad HTTPS local para verificar M09.');
   const tempRoot = resolve(tmpdir());
   const scratch = mkdtempSync(join(tempRoot, 'DuoStudy-e2e-'));
   const outDir = join(scratch, 'build');
@@ -172,9 +193,11 @@ export async function createBrowserSession(root, evidence) {
   mkdirSync(storage);
   const productEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^DUOSTUDY_/iu.test(name)));
   const materialSession = randomBytes(32).toString('hex');
-  const backendEnv = { ...productEnv, DUOSTUDY_DB_PATH: join(scratch, 'duostudy.sqlite3'),
+  const backendEnv = { ...productEnv, ...(secure ? tls : {}), DUOSTUDY_DB_PATH: join(scratch, 'duostudy.sqlite3'),
     DUOSTUDY_MATERIAL_SESSION: materialSession,
     DUOSTUDY_MATERIALS_PATH: storage, LOCALAPPDATA: scratch, PYTHONIOENCODING: 'utf-8' };
+  const ca = secure ? readFileSync(tls.DUOSTUDY_TLS_CA) : null;
+  const requestLocal = secure ? (url, init) => fetchTrusted(url, ca, init) : fetchLocal;
   let backPort;
   let origin;
   let backend;
@@ -185,8 +208,12 @@ export async function createBrowserSession(root, evidence) {
   let browserVersion;
 
   async function startBackend() {
-    backend = launch(python, ['-c', worker, String(backPort)], { cwd: backendRoot, env: backendEnv });
-    await until(async () => (await fetchLocal('http://' + localHost + ':' + backPort + '/asignaturas')).ok,
+    const args = secure
+      ? ['-m', 'app.serve_local', '--port', String(backPort), '--frontend-dir', outDir, '--stop-on-eof']
+      : ['-c', worker, String(backPort)];
+    backend = launch(python, args, { cwd: backendRoot, env: backendEnv });
+    const check = secure ? origin + '/api/asignaturas' : 'http://' + localHost + ':' + backPort + '/asignaturas';
+    await until(async () => (await requestLocal(check)).ok,
       'La API temporal no arrancó', 15000).catch((error) => {
       throw new Error(error.message + ' · ' + backend.log());
     });
@@ -335,14 +362,14 @@ export async function createBrowserSession(root, evidence) {
           request.headers = { 'Content-Type': 'application/json' };
           request.body = JSON.stringify(step.cuerpo);
         }
-        const response = await fetchLocal(url, request);
+        const response = await requestLocal(url, request);
         equal(response.status, step.estado, step.metodo + ' ' + ruta + ' devolvió ' + response.status);
         await response.body?.cancel();
         break;
       }
       case 'json':
         await until(async () => {
-          const response = await fetchLocal(localURL(ruta));
+          const response = await requestLocal(localURL(ruta));
           equal(response.status, 200);
           deepStrictEqual(await response.json(), esperado);
           return true;
@@ -364,15 +391,17 @@ export async function createBrowserSession(root, evidence) {
 
   try {
     backPort = await freePort();
-    const frontPort = await freePort();
-    origin = 'http://' + localHost + ':' + frontPort;
+    const frontPort = secure ? backPort : await freePort();
+    origin = (secure ? 'https://' : 'http://') + localHost + ':' + frontPort;
     const frontEnv = { ...productEnv, DUOSTUDY_API_TARGET: 'http://' + localHost + ':' + backPort };
     await execute(python, ['-m', 'app.migrate'], { cwd: backendRoot, env: backendEnv }, 'No se pudo migrar la base temporal');
     await execute(process.execPath, [vite, 'build', '--outDir', outDir], { cwd: frontendRoot, env: frontEnv }, 'El build temporal de Vite falló');
     await startBackend();
-    frontend = launch(process.execPath, [vite, 'preview', '--host', localHost, '--port', String(frontPort),
-      '--strictPort', '--outDir', outDir], { cwd: frontendRoot, env: frontEnv });
-    await until(async () => (await fetchLocal(origin + '/api/asignaturas')).ok, 'Vite preview no arrancó', 12000);
+    if (!secure) {
+      frontend = launch(process.execPath, [vite, 'preview', '--host', localHost, '--port', String(frontPort),
+        '--strictPort', '--outDir', outDir], { cwd: frontendRoot, env: frontEnv });
+      await until(async () => (await fetchLocal(origin + '/api/asignaturas')).ok, 'Vite preview no arrancó', 12000);
+    }
 
     browser = launch(chrome, ['--headless=new', '--remote-debugging-port=0', '--remote-debugging-address=' + localHost,
       '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-extensions',
@@ -407,4 +436,4 @@ export async function createBrowserSession(root, evidence) {
   }
 }
 
-export { chromium, connect, freePort, launch, stop, until };
+export { chromium, connect, fetchTrusted, freePort, launch, stop, until };

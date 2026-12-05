@@ -56,6 +56,7 @@ async function fetchCatalog(
     return await fetch(`/api/asignaturas${path}`, {
       method, signal: timedSignal, keepalive,
       headers: requestHeaders,
+      redirect: requestHeaders.has('Authorization') ? 'error' : 'follow',
       body,
     })
   } catch (error) {
@@ -367,7 +368,7 @@ function initializeMaterialSession(event?: HashChangeEvent) {
   const previousHash = event?.oldURL ? new URL(event.oldURL).hash : ''
   const routeHash = previousHash.startsWith('#material-session=') ? '' : previousHash
   window.history.replaceState(window.history.state, '', pathname + search + routeHash)
-  setMaterialSession(token)
+  if (window.location.protocol === 'https:') setMaterialSession(token)
 }
 
 type MaterialSessionNavigationEvent = Event & {
@@ -384,7 +385,7 @@ function receiveMaterialSession(event: Event) {
 
   // Consume the credential before a fragment navigation adds a history entry.
   event.preventDefault()
-  setMaterialSession(token)
+  if (window.location.protocol === 'https:') setMaterialSession(token)
 }
 
 if (typeof window !== 'undefined') {
@@ -395,6 +396,7 @@ if (typeof window !== 'undefined') {
 }
 
 function materialSessionHeaders() {
+  if (window.location.protocol !== 'https:') throw new ApiError(materialSessionMessage, 'authorization')
   let token = materialSessionToken
   if (!token) {
     try {

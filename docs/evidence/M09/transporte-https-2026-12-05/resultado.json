@@ -1,0 +1,64 @@
+{
+  "base": "eedd0a7ebc9b6bb04b617ea8d9c6cd2787ae8ef5",
+  "plataforma": "Windows",
+  "datos": "sintéticos",
+  "build_frontend": "OK",
+  "pytest_backend": 169,
+  "cliente_tls_con_ca_explicita": {
+    "transporte": "https",
+    "navegador": null,
+    "descarga_legitima": {
+      "estado": 200,
+      "bytes": 32,
+      "sin_sesion": 401
+    },
+    "certificado_no_confiable": {
+      "solicitudes_http": 0
+    }
+  },
+  "panel": {
+    "protocolo": "HTTPS",
+    "frontend_y_api_en_mismo_origen": true,
+    "sesion_entregada_por_lanzador": true
+  },
+  "vite_http": {
+    "consulta_publica": "200",
+    "solicitudes_reenviadas_con_credencial": 0,
+    "rechaza_peticion_con_authorization": true
+  },
+  "chrome": {
+    "transporte": "https",
+    "navegador": {
+      "version": "Chrome/158.0.8127.89",
+      "arranque": "rechazado por confianza del certificado",
+      "error": "net::ERR_CERT_AUTHORITY_INVALID"
+    },
+    "descarga_legitima": {
+      "estado": 200,
+      "bytes": 32,
+      "sin_sesion": 401
+    },
+    "certificado_no_confiable": {
+      "solicitudes_http": 0,
+      "navegacion_rechazada": true
+    }
+  },
+  "edge": {
+    "transporte": "https",
+    "navegador": {
+      "version": "Edg/158.0.4370.45",
+      "arranque": "rechazado por confianza del certificado",
+      "error": "net::ERR_CERT_AUTHORITY_INVALID"
+    },
+    "descarga_legitima": {
+      "estado": 200,
+      "bytes": 32,
+      "sin_sesion": 401
+    },
+    "certificado_no_confiable": {
+      "solicitudes_http": 0,
+      "navegacion_rechazada": true
+    }
+  },
+  "confianza_windows_modificada": false
+}
