@@ -12,7 +12,7 @@ function isAuthorizationError(error: unknown): boolean {
 }
 
 export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: MaterialProps) {
-  const [material, setMaterial] = useState<ExerciseMaterial | null>(null)
+  const [material, setMaterial] = useState<ExerciseMaterial | null>()
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'error'>('loading')
   const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState(false)
@@ -70,7 +70,7 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const signal = lifetime.current?.signal
-    if (!signal || signal.aborted || savingNow.current) return
+    if (loadState !== 'ready' || !signal || signal.aborted || savingNow.current) return
     const form = event.currentTarget
     const fields = new FormData(form)
     const file = fields.get('archivo')
@@ -142,6 +142,8 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
     }
   }
 
+  const formDisabled = saving || loadState !== 'ready'
+
   return <section className="create-panel exercise-material" id="exercise-material" aria-labelledby="material-heading">
     <h2 id="material-heading">Material adjunto</h2>
     <div role="status" className="form-description">
@@ -153,7 +155,7 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
         if (lifetime.current) void load(lifetime.current.signal)
       }}>Reintentar consulta</button>
     </div>}
-    {loadState === 'ready' && (material ? <>
+    {loadState === 'ready' && material && <>
       <dl className="material-details">
         <dt>Archivo</dt>
         <dd id="material-name">{material.nombre}</dd>
@@ -164,20 +166,21 @@ export function ExerciseMaterialPanel({ subjectId, topicId, exerciseId }: Materi
         aria-disabled={downloading} onClick={() => void download()}>
         {downloading ? 'Descargando…' : 'Descargar archivo'}
       </button>
-    </> : <form aria-labelledby="material-heading" onSubmit={submit}>
+    </>}
+    {material === null && <form aria-labelledby="material-heading" hidden={loadState === 'error'} onSubmit={submit}>
       <label htmlFor="material-file">Archivo</label>
-      <input id="material-file" name="archivo" type="file" required disabled={saving}
+      <input id="material-file" name="archivo" type="file" required disabled={formDisabled}
         aria-invalid={invalidField === 'file' || undefined}
         aria-describedby={invalidField === 'file' ? 'material-hint material-error' : 'material-hint'}
         onChange={() => clearFieldError('file')} />
       <p className="field-hint" id="material-hint">Hasta 10 MiB.</p>
       <label htmlFor="material-reference">Referencia descriptiva</label>
-      <input id="material-reference" name="referencia" type="text" required disabled={saving}
+      <input id="material-reference" name="referencia" type="text" required disabled={formDisabled}
         aria-invalid={invalidField === 'reference' || undefined}
         aria-describedby={invalidField === 'reference' ? 'material-error' : undefined}
         onChange={() => clearFieldError('reference')} />
-      <button id="attach-material" type="submit" className="primary-button" disabled={saving}>Adjuntar archivo</button>
-    </form>)}
+      <button id="attach-material" type="submit" className="primary-button" disabled={formDisabled}>Adjuntar archivo</button>
+    </form>}
     <div id="material-error" role="alert" className={error ? 'create-error' : undefined}>{error instanceof ApiError ? error.message : error}</div>
   </section>
 }

@@ -1,9 +1,9 @@
 # DuoStudy — Roadmap por micro-módulos
 
-Actualizado el 2026-12-04. M01–M08 están cerrados. M09 conserva el ejercicio
-al renovar la sesión de adjuntos y retira el aviso 401 al recuperar el
-adjunto. Quedan la comprobación en Edge y la revisión de cierre. M10 queda
-pendiente en fase 1 y es el límite autorizado de la tanda.
+Actualizado el 2026-12-05. M01–M08 están cerrados. M09 conserva el archivo
+y la referencia sin enviar cuando se renueva la sesión de adjuntos.
+Quedan la comprobación con segunda cuenta estándar y los controles de
+cierre. M10 queda pendiente en fase 1.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15

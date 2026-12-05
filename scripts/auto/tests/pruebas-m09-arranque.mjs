@@ -228,7 +228,7 @@ async function navigate(url) {
   if (status.errorText) throw new Error('Falló la navegación de prueba: ' + status.errorText);
 }
 
-async function createExercise(origin, authorization) {
+async function createExercise(origin, authorization, withMaterial = true) {
   const req = async (path, body) => {
     const response = await fetch(origin + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: authorization },
@@ -244,7 +244,9 @@ async function createExercise(origin, authorization) {
   const exercise = await req('/api' + topicPath, { titulo: 'Ejercicio de arranque', enunciado: 'Enunciado sintético.' });
   const detail = topicPath + '/' + exercise.id;
   const filePath = '/api' + detail + '/material';
-  await req(filePath, { nombre: 'arranque.txt', referencia: 'Referencia sintética', contenido_base64: Buffer.from(media).toString('base64') });
+  if (withMaterial) {
+    await req(filePath, { nombre: 'arranque.txt', referencia: 'Referencia sintética', contenido_base64: Buffer.from(media).toString('base64') });
+  }
   return { detail, filePath, topic: subjectPath + "/" + topic.id };
 }
 
@@ -443,6 +445,73 @@ try {
     sin_sesion_vigente: 401, aviso_antes: true, aviso_despues: false, mismo_ejercicio: true,
     una_pulsacion_atras_vuelve_al_tema: true, descarga_desde_el_boton: true, descarga: 200, bytes: Buffer.byteLength(media) });
 
+  const emptyExercise = await createExercise(origin, 'Bearer ' + rotatedSession, false);
+  await navigate(origin + '/#' + emptyExercise.detail.slice(1));
+  await pageHas('#material-file');
+  const draftFile = join(scratch, 'adjunto-pendiente.txt');
+  const draftReference = 'Referencia sin enviar antes de renovar';
+  writeFileSync(draftFile, media);
+  const { root: documentRoot } = await tab.send('DOM.getDocument');
+  const { nodeId: fileInput } = await tab.send('DOM.querySelector', {
+    nodeId: documentRoot.nodeId, selector: '#material-file',
+  });
+  assert.ok(fileInput);
+  await tab.send('DOM.setFileInputFiles', { nodeId: fileInput, files: [draftFile] });
+  await tab.send('Runtime.evaluate', {
+    expression: 'document.querySelector("#material-reference").value = ' + JSON.stringify(draftReference),
+  });
+
+  // Hold the real, successful GET until the loading state has rendered.
+  const finalSession = randomBytes(32).toString('hex');
+  await stop(api);
+  api = launch(python, ['-c', entrypoint, String(backPort)], {
+    cwd: backend, env: { ...env, DUOSTUDY_MATERIAL_SESSION: finalSession },
+  });
+  await until(async () => (await fetch(origin + '/api/asignaturas')).ok, 'La API con la segunda sesión nueva no arrancó', 15000);
+  await tab.send('Runtime.evaluate', {
+    expression: '((path, fragment) => {' +
+      ' const originalFetch = window.fetch;' +
+      ' window.fetch = async (input, init) => {' +
+      '   const response = await originalFetch(input, init);' +
+      '   if (input === path && init?.method === "GET") {' +
+      '     window.fetch = originalFetch;' +
+      '     window.m09RefreshStatus = response.status;' +
+      '     await new Promise(resolve => { window.releaseM09Refresh = resolve; });' +
+      '   }' +
+      '   return response;' +
+      ' };' +
+      ' location.hash = fragment;' +
+      '})(' + JSON.stringify(emptyExercise.filePath) + ', ' + JSON.stringify('#material-session=' + finalSession) + ')',
+  });
+  await until(async () => {
+    const { result } = await tab.send('Runtime.evaluate', {
+      expression: 'window.m09RefreshStatus === 200 && typeof window.releaseM09Refresh === "function"',
+      returnByValue: true,
+    });
+    return result.value === true;
+  }, 'La consulta de metadatos renovada no quedó en espera.');
+  await pageHas('#exercise-material [role="status"]', 'Cargando el material…');
+  await tab.send('Runtime.evaluate', { expression: 'window.releaseM09Refresh()' });
+  await pageHas('#attach-material:enabled', 'Adjuntar archivo');
+  const { result: draft } = await tab.send('Runtime.evaluate', {
+    expression: '[document.querySelector("#material-file").files[0]?.name ?? null, document.querySelector("#material-reference").value]',
+    returnByValue: true,
+  });
+  assert.deepEqual(draft.value, ['adjunto-pendiente.txt', draftReference], 'La renovación debe conservar los dos campos del formulario.');
+  await capture('formulario-conservado-tras-renovar.png');
+  await tab.send('Runtime.evaluate', { expression: 'document.querySelector("#attach-material").click()' });
+  await pageHas('#material-name', 'adjunto-pendiente.txt');
+  await pageHas('#material-saved-reference', draftReference);
+  const sentCopy = await fetch(origin + emptyExercise.filePath + '/archivo', {
+    headers: { Authorization: 'Bearer ' + finalSession },
+  });
+  assert.equal(sentCopy.status, 200);
+  assert.deepEqual(Buffer.from(await sentCopy.arrayBuffer()), Buffer.from(media));
+  await capture('adjunto-enviado-tras-renovar.png');
+  results.pruebas.push({ nombre: 'Renovación con formulario de adjunto sin enviar',
+    consulta_get_real_retenida: 200, archivo_conservado: true, referencia_conservada: true,
+    envio_sin_rellenar_de_nuevo: true, descarga: 200, bytes: Buffer.byteLength(media) });
+
   writeFileSync(join(evidence, 'resultado.json'), JSON.stringify(results, null, 2) + '\n', { flag: 'wx' });
   console.log('Reinicio interactivo comprobado en Chrome, sin registrar credenciales.');
 } finally {
@@ -450,6 +519,6 @@ try {
   tab?.close();
   await Promise.all([api, frontend, browser].filter(Boolean).map(stop));
   // The preview service children close their stdin when this test process exits.
-  process.exitCode ??= results.pruebas.length === (windows && !edgeAddressBar ? 3 : 2) ? 0 : 1;
+  process.exitCode ??= results.pruebas.length === (windows && !edgeAddressBar ? 4 : 3) ? 0 : 1;
   setImmediate(() => process.exit(process.exitCode));
 }

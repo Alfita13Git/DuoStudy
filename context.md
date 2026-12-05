@@ -3,8 +3,8 @@
 ## Módulo en curso
 
 M09, **Adjuntar material local**, está detenido en fase 5. El candidato
-«M09: retirar el aviso obsoleto al renovar la sesión» recupera el adjunto
-y retira el aviso 401 sin abandonar el ejercicio.
+«M09: conservar el adjunto pendiente al renovar la sesión» conserva el
+archivo y la referencia sin enviar mientras se consultan los metadatos.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
 [las revisiones](docs/reviews/M09.md).
 
@@ -25,7 +25,7 @@ entre el tema y los exámenes que lo referencian. Consulta
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Implementado, cierre y revisión pendientes | candidato de renovación del aviso |
+| M09 | Implementado, cierre y revisión pendientes | candidato de conservación del formulario |
 | M10 | Preparación detenida en fase 1 | — |
 | M11–M45 | Fuera del límite actual de tanda | — |
 
@@ -59,14 +59,12 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Completar la [prueba en la barra de Edge](docs/modules/M09.md#comprobación-pendiente-en-la-barra-de-edge)
-sobre el candidato que corrige el aviso 401. El
-[recorrido de Chrome](docs/evidence/M09/renovacion-aviso-2026-12-04/resultado.json)
-y los [tres criterios en Chromium](docs/evidence/M09/4f3f9d533515-f5-intento1/resultado.json)
-pasaron. Las pruebas aisladas y la ACL sintética cubren el contrato de
-autorización y la configuración de permisos.
-
-Ejecutar la suite completa, revisar el intervalo desde cbcc93e y,
-si da OK, solicitar dos revisiones completas desde f54c670. El
-[alcance aprobado](docs/decisions.md) incluye Chrome y Edge de escritorio
+Ejecutar la comprobación de aislamiento con la segunda cuenta estándar
+mientras la sesión Windows del propietario sigue abierta. El control
+positivo del propietario ya pasó con datos sintéticos.
+Completar la suite del candidato, el incremental desde `9c71e3f` y los
+dos dictámenes completos desde `f54c670`. La
+[regresión de Chrome](docs/evidence/M09/conservar-formulario-2026-12-05/resultado.json)
+y los [tres criterios en Chromium](docs/evidence/M09/d2c684a11186-f5-intento1/resultado.json)
+pasaron. El alcance aprobado sigue siendo Chrome y Edge de escritorio
 con Navigation API. M10 queda pendiente.
