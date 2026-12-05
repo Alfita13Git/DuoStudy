@@ -6,6 +6,7 @@ import { readModuleRows, tableRows } from '../roadmap/data.mjs';
 import { phaseIds, reasoningEfforts, solModelPattern } from './models.mjs';
 
 const settingsFile = 'docs/tanda.md';
+const closingPolicyTitle = 'Política de cierre';
 const queueFile = 'docs/cola-decisiones.md';
 const ledgerFile = 'docs/decisions.md';
 const pendingFile = 'docs/pendientes.md';
@@ -69,8 +70,11 @@ function parseSettings(root, includeInheritedProfiles) {
     const title = match?.[1].trim();
     const key = keys.get(title);
     const profile = phaseKeys.get(title);
-    if ((!key && !profile) || visited.has(title)) throw new PanelError('Campo desconocido o repetido en docs/tanda.md.');
+    if ((!key && !profile && title !== closingPolicyTitle) || visited.has(title)) {
+      throw new PanelError('Campo desconocido o repetido en docs/tanda.md.');
+    }
     visited.add(title);
+    if (title === closingPolicyTitle) continue;
     if (profile) {
       const [phase, field] = profile;
       profiles[phase][field] = match[2];
@@ -150,7 +154,8 @@ export function saveSettings(root, config, modules, catalog) {
   const configured = config.phaseProfiles === undefined ? parseSettings(root, false).phaseProfiles : phaseProfiles;
   const phases = phaseFields.filter(([phase, key]) => Object.hasOwn(configured[phase], key))
     .map(([phase, key, title]) => title + ': ' + configured[phase][key]);
-  const text = [...base, ...phases].join(newline) + newline;
+  const policy = old.split(/\r?\n/u).find(line => line.startsWith(closingPolicyTitle + ':'));
+  const text = [...base, ...phases, ...(policy ? [policy] : [])].join(newline) + newline;
   if (text === old && !git(root, ['diff', 'HEAD', '--name-only', '--', settingsFile]).trim()) return 'Los ajustes ya están guardados.';
   if (git(root, ['diff', '--cached', '--name-only', '--', settingsFile]).trim()) {
     throw new PanelError('docs/tanda.md tiene cambios preparados en el índice. Resuélvelos antes de guardar.');

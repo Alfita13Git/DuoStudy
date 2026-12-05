@@ -18,3 +18,4 @@ Modelo fase 4: auto
 Esfuerzo fase 4: auto
 Modelo fase 5: auto
 Esfuerzo fase 5: auto
+Política de cierre: M09 conserva dos dictámenes completos e independientes OK. Desde M10, el cierre ordinario exige CI en verde (backend, frontend y Chromium cuando cambia la interfaz) y todos los criterios de aceptación cumplidos. La doble revisión independiente solo se exige si el módulo modifica migraciones de Alembic, contratos de API o permisos.

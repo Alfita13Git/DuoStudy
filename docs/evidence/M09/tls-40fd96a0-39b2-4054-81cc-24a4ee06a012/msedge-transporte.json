@@ -1,0 +1,17 @@
+{
+  "transporte": "https",
+  "navegador": {
+    "version": "Edg/158.0.4370.61",
+    "arranque": "correcto",
+    "descarga": "bytes idénticos"
+  },
+  "descarga_legitima": {
+    "estado": 200,
+    "bytes": 32,
+    "sin_sesion": 401
+  },
+  "certificado_no_confiable": {
+    "solicitudes_http": 0,
+    "navegacion_rechazada": true
+  }
+}

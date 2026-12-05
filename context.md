@@ -2,16 +2,13 @@
 
 ## Módulo en curso
 
-M09, **Adjuntar material local**, está detenido en fase 5. El transporte
-HTTPS de origen único pasó las pruebas con CA explícita y rechazó
-certificados no confiables en Chrome y Edge. La corrección de los dos
-dictámenes sobre el candidato anterior aísla los fallos del legado opcional
-y rechaza SQLite y sus auxiliares bajo la raíz publicada. En Windows
-pasaron 179 pruebas de backend y el build. En Ubuntu bajo WSL, pasaron
-`bash scripts/cloud.sh setup` y `bash scripts/cloud.sh check`, con 178
-pruebas y una omitida por requerir el mutex nativo de Windows.
-Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
-[las revisiones](docs/reviews/M09.md).
+M09, **Adjuntar material local**, está cerrado en `main` sobre el
+candidato M09 (53d097e). Chrome y Edge aprobaron HTTPS y los tres
+criterios de interfaz. Los dos dictámenes incrementales dieron OK.
+En Windows pasaron 179 pruebas de backend y el build. En Ubuntu bajo
+WSL pasaron los dos comandos de CI, con 178 pruebas y una omitida
+por requerir el mutex nativo de Windows. Consulta [la ficha](docs/modules/M09.md),
+[el estado](docs/runs/M09.json) y [las revisiones](docs/reviews/M09.md).
 
 M10, **Examen dividido**, quedó estacionado en fase 1, sin archivos de
 implementación guardados. Se acordó compartir el estado de cada ejercicio
@@ -30,7 +27,7 @@ entre el tema y los exámenes que lo referencian. Consulta
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Implementado, aceptación TLS y revisión pendientes | M09: aislar el legado opcional y proteger SQLite |
+| M09 | Cerrado en main | M09 (53d097e) |
 | M10 | Preparación detenida en fase 1 | — |
 | M11–M45 | Fuera del límite actual de tanda | — |
 
@@ -64,9 +61,9 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Con la [CA sintética temporal](docs/modules/M09.md#aceptación-https-en-windows),
-repetir la aceptación HTTPS del candidato corregido en Chrome y Edge.
-Después, obtener el OK incremental desde el candidato revisado (40b4db0)
-y los dos nuevos dictámenes completos antes del cierre. La prueba manual
-de segunda cuenta sigue retirada. POSIX continúa como compatibilidad
-pendiente. M10 queda pendiente.
+Iniciar M10 desde su punto de control de fase 1, con la [política de
+cierre de la tanda](docs/tanda.md). El cierre exige GitHub Actions en
+verde y los criterios de aceptación cumplidos. Incorporar el control
+de Chromium a CI cuando el módulo cambie la interfaz. Adaptar el
+ejecutor a la nueva política de revisión. La doble revisión se exige
+si el módulo modifica migraciones de Alembic, contratos de API o permisos.

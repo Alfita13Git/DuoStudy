@@ -1294,7 +1294,7 @@ try {
         $ContinuarTanda = [bool]$previous.resume.continuarTanda
     }
     $fields = @{}
-    $known = @('Autónomo', 'Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión')
+    $known = @('Autónomo', 'Límite', 'Revisor', 'Reintentos', 'Modelo', 'Esfuerzo', 'Aceptación UI', 'Rutas con revisión', 'Aviso', 'Chat de revisión', 'Política de cierre')
     foreach ($number in (1..5)) { $known += @("Modelo fase $number", "Esfuerzo fase $number") }
     foreach ($line in ($tanda -split '\r?\n')) {
         if (!$line.Trim()) { continue }
