@@ -1,9 +1,9 @@
 # DuoStudy — Roadmap por micro-módulos
 
-Actualizado el 2026-12-05. M01–M08 están cerrados. M09 conserva el archivo
-y la referencia sin enviar cuando se renueva la sesión de adjuntos.
-Quedan la comprobación con segunda cuenta estándar y los controles de
-cierre. M10 queda pendiente en fase 1.
+Actualizado el 2026-12-05. M01–M08 están cerrados. M09 continúa en
+fase 5 con las pruebas dirigidas del componente aprobadas. Quedan la
+decisión de alcance de POSIX y la prueba de cierre con segunda cuenta
+estándar de Windows, aplazada. M10 queda pendiente en fase 1.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15

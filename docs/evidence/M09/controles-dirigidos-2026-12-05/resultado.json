@@ -1,0 +1,48 @@
+{
+  "base": "403f5e812971ee7f3e6d5eca929832c1d0c576aa",
+  "guion_original": {
+    "error": "TypeError: subscribeToMaterialSession is not a function",
+    "punto": "primer render, al suscribirse a cambios de sesión",
+    "salida": 1
+  },
+  "guion_corregido": {
+    "casos": [
+      {
+        "caso": "doble-envio",
+        "salida": 0,
+        "resultado": "OK doble-envio: una solicitud, controles bloqueados en vuelo y adjunto confirmado."
+      },
+      {
+        "caso": "copia-ausente",
+        "salida": 0,
+        "resultado": "OK copia-ausente: se muestra el aviso y el adjunto sigue asociado."
+      },
+      {
+        "caso": "sesion",
+        "salida": 0,
+        "resultado": "OK sesion: fragmento retirado, sesión renovada y errores 404 y 409 propagados."
+      }
+    ],
+    "node": "22.17.1"
+  },
+  "copia_ausente_backend": {
+    "descarga": 404,
+    "metadatos_conservados": true,
+    "prueba": "test_missing_copy_is_reported_after_metadata_lookup",
+    "resultado": "OK"
+  },
+  "posix": {
+    "sistema": "Ubuntu WSL",
+    "uid_no_privilegiado": true,
+    "umask_alta": "0400",
+    "modo_copia": "0200",
+    "alta": 201,
+    "metadatos_persisten": true,
+    "descarga": 500,
+    "segundo_envio": 409
+  },
+  "segunda_cuenta_windows": {
+    "estado": "aplazada",
+    "exigida_por_ficha_para_cierre": true
+  }
+}

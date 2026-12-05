@@ -2,9 +2,9 @@
 
 ## Módulo en curso
 
-M09, **Adjuntar material local**, está detenido en fase 5. El candidato
-«M09: conservar el adjunto pendiente al renovar la sesión» conserva el
-archivo y la referencia sin enviar mientras se consultan los metadatos.
+M09, **Adjuntar material local**, está detenido en fase 5. Pasaron las
+comprobaciones dirigidas de doble envío y copia ausente. La reproducción
+en POSIX queda registrada a la espera de decidir el alcance por sistema.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
 [las revisiones](docs/reviews/M09.md).
 
@@ -25,7 +25,7 @@ entre el tema y los exámenes que lo referencian. Consulta
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Implementado, cierre y revisión pendientes | candidato de conservación del formulario |
+| M09 | Implementado, cierre y revisión pendientes | candidato de reparación del guion aislado |
 | M10 | Preparación detenida en fase 1 | — |
 | M11–M45 | Fuera del límite actual de tanda | — |
 
@@ -59,12 +59,10 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Ejecutar la comprobación de aislamiento con la segunda cuenta estándar
-mientras la sesión Windows del propietario sigue abierta. El control
-positivo del propietario ya pasó con datos sintéticos.
-Completar la suite del candidato, el incremental desde `9c71e3f` y los
-dos dictámenes completos desde `f54c670`. La
-[regresión de Chrome](docs/evidence/M09/conservar-formulario-2026-12-05/resultado.json)
-y los [tres criterios en Chromium](docs/evidence/M09/d2c684a11186-f5-intento1/resultado.json)
-pasaron. El alcance aprobado sigue siendo Chrome y Edge de escritorio
-con Navigation API. M10 queda pendiente.
+Resolver si el cierre de M09 incluye el backend POSIX. Ubuntu bajo WSL
+reprodujo el alta de una copia que el propietario no puede descargar.
+Las pruebas dirigidas de doble envío y copia ausente pasaron.
+La ficha exige comprobar el aislamiento desde una segunda cuenta
+estándar de Windows y el usuario aplazó esa comprobación.
+[Resultados dirigidos](docs/evidence/M09/controles-dirigidos-2026-12-05/resultado.json).
+M10 queda pendiente.
