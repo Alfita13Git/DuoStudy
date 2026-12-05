@@ -719,10 +719,34 @@ def test_startup_recovers_only_verified_legacy_bytes_for_other_checkouts(
         assert list(shared.iterdir()) == [shared / legacy.name]
 
 
-@pytest.mark.parametrize("configured_store", ["current", "legacy"])
-def test_https_launcher_rejects_an_attachment_store_under_its_static_root(tmp_path, monkeypatch, configured_store):
+@pytest.mark.parametrize("error_type", [ValueError, OSError, RuntimeError])
+def test_https_launcher_keeps_serving_when_legacy_resolution_fails(
+    db_path, tmp_path, monkeypatch, caplog, error_type,
+):
     frontend = tmp_path / "sitio-personalizado"
     frontend.mkdir()
+    (frontend / "index.html").write_text("<h1>DuoStudy</h1>", encoding="utf-8")
+
+    def fail_resolution(_):
+        raise error_type("Fallo sintético de resolución")
+
+    monkeypatch.setattr(main, "legacy_materials_path", fail_resolution)
+    with TestClient(create_app(frontend=frontend), base_url="https://127.0.0.1") as https:
+        assert https.get("/").status_code == 200
+        assert https.get("/api/asignaturas").status_code == 200
+        assert https.app.state.legacy_materials_path is None
+        assert https.app.state.materials_path is not None
+    assert "No se pudo configurar el almacén de materiales anteriores." in caplog.text
+
+
+@pytest.mark.parametrize("configured_store", ["current", "legacy", "legacy-in-vite"])
+def test_https_launcher_rejects_an_attachment_store_under_its_static_root(tmp_path, monkeypatch, configured_store):
+    frontend = tmp_path / "sitio-personalizado"
+    if configured_store == "legacy-in-vite":
+        frontend = tmp_path / "frontend" / "dist"
+    frontend.mkdir(parents=True)
+    if configured_store == "legacy-in-vite":
+        (frontend.parent / "vite.config.ts").touch()
     (frontend / "index.html").write_text("<h1>DuoStudy</h1>", encoding="utf-8")
     store = frontend / "copias"
     store.mkdir()
@@ -736,4 +760,34 @@ def test_https_launcher_rejects_an_attachment_store_under_its_static_root(tmp_pa
     upgrade_database(db)
     with pytest.raises(RuntimeError, match="almacén de adjuntos.*raíz publicada"):
         with TestClient(create_app(frontend=frontend), base_url="https://127.0.0.1"):
+            pass
+
+
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
+def test_https_launcher_rejects_published_sqlite_files(tmp_path, monkeypatch, suffix):
+    frontend = tmp_path / "sitio-personalizado"
+    frontend.mkdir()
+    db = (tmp_path if suffix else frontend) / "catalogo.sqlite3"
+    if suffix:
+        sidecar = db.with_name(db.name + suffix)
+        published_file = frontend / sidecar.name
+        published_file.touch()
+        original_resolve = Path.resolve
+
+        def resolve(path, *args, **kwargs):
+            # Simulate a sidecar symlink without requiring Windows symlink privileges.
+            if path == sidecar:
+                return published_file
+            return original_resolve(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "resolve", resolve)
+
+    upgrade_database(db)
+
+    def unexpected_engine(_):
+        pytest.fail("SQLite no debe abrirse antes de validar sus rutas de publicación.")
+
+    monkeypatch.setattr(main, "make_engine", unexpected_engine)
+    with pytest.raises(RuntimeError, match="SQLite.*raíz publicada"):
+        with TestClient(create_app(db, frontend=frontend), base_url="https://127.0.0.1"):
             pass

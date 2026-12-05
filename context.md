@@ -4,7 +4,12 @@
 
 M09, **Adjuntar material local**, está detenido en fase 5. El transporte
 HTTPS de origen único pasó las pruebas con CA explícita y rechazó
-certificados no confiables en Chrome y Edge.
+certificados no confiables en Chrome y Edge. La corrección de los dos
+dictámenes sobre el candidato anterior aísla los fallos del legado opcional
+y rechaza SQLite y sus auxiliares bajo la raíz publicada. En Windows
+pasaron 179 pruebas de backend y el build. En Ubuntu bajo WSL, pasaron
+`bash scripts/cloud.sh setup` y `bash scripts/cloud.sh check`, con 178
+pruebas y una omitida por requerir el mutex nativo de Windows.
 Consulta [la ficha](docs/modules/M09.md), [el estado](docs/runs/M09.json) y
 [las revisiones](docs/reviews/M09.md).
 
@@ -25,7 +30,7 @@ entre el tema y los exámenes que lo referencian. Consulta
 | M06 | Cerrado, aceptación delegada | `M04-M08` |
 | M07 | Cerrado, aceptación delegada | `M04-M08` |
 | M08 | Cerrado, aceptación delegada | `M04-M08` |
-| M09 | Implementado, cierre y revisión pendientes | candidato de reparación del guion aislado |
+| M09 | Implementado, aceptación TLS y revisión pendientes | M09: aislar el legado opcional y proteger SQLite |
 | M10 | Preparación detenida en fase 1 | — |
 | M11–M45 | Fuera del límite actual de tanda | — |
 
@@ -59,8 +64,9 @@ forzado se conserva en las fichas de aceptación.
 
 ## Próxima acción
 
-Con la confianza TLS autorizada en Windows, comprobar arranque y
-descarga de adjuntos con Chrome y Edge usando datos sintéticos.
-Queda pendiente la aceptación de navegador del nuevo candidato. La
-prueba manual de segunda cuenta sigue retirada. POSIX continúa como
-compatibilidad pendiente. M10 queda pendiente.
+Con la [CA sintética temporal](docs/modules/M09.md#aceptación-https-en-windows),
+repetir la aceptación HTTPS del candidato corregido en Chrome y Edge.
+Después, obtener el OK incremental desde el candidato revisado (40b4db0)
+y los dos nuevos dictámenes completos antes del cierre. La prueba manual
+de segunda cuenta sigue retirada. POSIX continúa como compatibilidad
+pendiente. M10 queda pendiente.

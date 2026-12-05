@@ -1,9 +1,10 @@
 # DuoStudy — Roadmap por micro-módulos
 
 Actualizado el 2026-12-05. M01–M08 están cerrados. M09 continúa en
-fase 5. Está implementado el transporte HTTPS local y falta probar
-la descarga en Chrome y Edge con confianza TLS habilitada. POSIX
-queda como compatibilidad pendiente. M10 queda pendiente en fase 1.
+fase 5. Se corrigieron los dos hallazgos de arranque HTTPS sobre el
+legado opcional y la ubicación de SQLite. Quedan la aceptación TLS en
+Chrome y Edge y las revisiones del candidato corregido. POSIX queda
+como compatibilidad pendiente. M10 queda pendiente en fase 1.
 Siguiente trabajo en [contexto de continuidad](context.md#próxima-acción).
 
 ## Antecedentes visuales y documentales — 2026-11-15

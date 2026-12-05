@@ -3,6 +3,12 @@ from collections.abc import Iterator
 from pathlib import Path
 
 
+class MaterialsPathInFrontend(ValueError):
+    def __init__(self, path: Path):
+        super().__init__("La ruta de materiales debe estar fuera del frontend.")
+        self.path = path
+
+
 def database_path(override: Path | None = None) -> Path:
     """Resolve a stable path; never silently depend on the working directory."""
     configured = override if override is not None else os.environ.get("DUOSTUDY_DB_PATH")
@@ -35,7 +41,7 @@ def private_materials_path(path: Path) -> Path:
             resolved.is_relative_to(served.resolve())
             for served in (root, root / "public", root / "dist")
         ):
-            raise ValueError("La ruta de materiales debe estar fuera del frontend.")
+            raise MaterialsPathInFrontend(resolved)
     return resolved
 
 
@@ -57,10 +63,7 @@ def legacy_materials_path(db_path: Path) -> Path | None:
     if configured is not None:
         return private_materials_path(Path(configured).expanduser())
     previous = Path(__file__).resolve().parents[3] / "data" / "materials"
-    try:
-        return private_materials_path(previous)
-    except ValueError:
-        return None
+    return private_materials_path(previous)
 
 
 def _local_subdirectories(parent: Path) -> list[Path]:

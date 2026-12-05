@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy.exc import DBAPIError
 
 from app.db.config import (
+    MaterialsPathInFrontend,
     database_path,
     legacy_materials_path,
     materials_path,
@@ -47,9 +48,19 @@ def create_app(db_path: Path | None = None, *, frontend: Path | None = None) -> 
     if frontend is not None:
         frontend = frontend.resolve()
 
+    def reject_published_storage(storage: Path) -> None:
+        if frontend is not None and (
+            storage.is_relative_to(frontend) or frontend.is_relative_to(storage)
+        ):
+            raise RuntimeError("El almacén de adjuntos debe quedar fuera de la raíz publicada.")
+
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         path = database_path(db_path)
+        if frontend is not None:
+            sqlite_files = (path, *(path.with_name(path.name + suffix) for suffix in ("-wal", "-shm", "-journal")))
+            if any(file.resolve().is_relative_to(frontend) for file in sqlite_files):
+                raise RuntimeError("La base SQLite y sus archivos auxiliares deben quedar fuera de la raíz publicada.")
         if not path.is_file():
             raise RuntimeError(f"No existe la base de datos. {MIGRATION_HELP}")
         engine = make_engine(path)
@@ -67,18 +78,15 @@ def create_app(db_path: Path | None = None, *, frontend: Path | None = None) -> 
             if app.state.materials_path is not None:
                 try:
                     app.state.legacy_materials_path = legacy_materials_path(path)
-                except (ValueError, OSError, RuntimeError):
-                    if frontend is not None:
-                        raise
+                except (ValueError, OSError, RuntimeError) as error:
+                    if isinstance(error, MaterialsPathInFrontend):
+                        reject_published_storage(error.path)
                     logger.warning("No se pudo configurar el almacén de materiales anteriores.", exc_info=True)
                 legacy = app.state.legacy_materials_path
                 sources = (legacy, *nearby_legacy_materials_paths(legacy))
-                if frontend is not None:
-                    for storage in (app.state.materials_path, *sources):
-                        if storage is not None and (
-                            storage.is_relative_to(frontend) or frontend.is_relative_to(storage)
-                        ):
-                            raise RuntimeError("El almacén de adjuntos debe quedar fuera de la raíz publicada.")
+                for storage in (app.state.materials_path, *sources):
+                    if storage is not None:
+                        reject_published_storage(storage)
                 try:
                     recover_legacy_materials(
                         engine, app.state.materials_path, sources,
