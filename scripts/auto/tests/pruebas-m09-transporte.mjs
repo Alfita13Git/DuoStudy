@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import { createServer, request } from 'node:https';
+import { connect as connectTcp } from 'node:net';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -63,7 +65,8 @@ try {
   execFileSync(python, ['-m', 'app.migrate'], { cwd: backend, env, windowsHide: true });
   const port = await freePort();
   const origin = 'https://' + target + ':' + port;
-  api = launch(python, ['-m', 'app.serve_local', '--port', String(port), '--stop-on-eof'], { cwd: backend, env });
+  const args = ['-m', 'app.serve_local', '--port', String(port), '--stop-on-eof'];
+  api = launch(python, args, { cwd: backend, env });
   await until(async () => (await send(origin + '/api/asignaturas')).status === 200, 'La API HTTPS no arrancó');
   assert.match((await send(origin + '/')).data.toString(), /DuoStudy/u);
 
@@ -89,6 +92,36 @@ try {
   assert.equal(downloaded.status, 200);
   assert.deepEqual(downloaded.data, original);
   result.descarga_legitima = { estado: 200, bytes: downloaded.data.length, sin_sesion: 401 };
+
+  if (process.argv.includes('--reinicio')) {
+    // Keep a connection open before TLS, as during a browser preconnection.
+    const pending = connectTcp({ host: target, port });
+    let timer;
+    try {
+      await once(pending, 'connect');
+      pending.on('error', () => {});
+      const started = Date.now();
+      api.child.stdin.end(String.fromCharCode(10));
+      const exit = await Promise.race([
+        api.done,
+        new Promise(resolveExit => { timer = setTimeout(() => resolveExit('timeout'), 4000); }),
+      ]);
+      result.reinicio = { salida_parada: exit, ms_parada: Date.now() - started };
+      assert.equal(exit, 0, 'La API debe cerrar antes de 4 s con una conexión TCP pendiente de TLS.');
+    } finally {
+      clearTimeout(timer);
+      pending.destroy();
+    }
+    api = launch(python, args, { cwd: backend, env });
+    await until(async () => (await send(origin + '/api/asignaturas')).status === 200, 'La API HTTPS no volvió a arrancar');
+    const metadata = await send(origin + path, { authorized: true });
+    assert.equal(metadata.status, 200);
+    assert.deepEqual(JSON.parse(metadata.data), JSON.parse(saved.data));
+    const copy = await send(origin + path + '/archivo', { authorized: true });
+    assert.equal(copy.status, 200);
+    assert.deepEqual(copy.data, original);
+    Object.assign(result.reinicio, { metadatos_identicos: true, descarga: copy.status, bytes: copy.data.length });
+  }
 
   let requests = 0;
   let handshakes = 0;

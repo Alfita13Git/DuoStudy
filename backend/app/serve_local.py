@@ -33,6 +33,8 @@ def main() -> None:
         create_app(frontend=frontend), host="127.0.0.1", port=args.port,
         ssl_certfile=certificate, ssl_keyfile=private_key, proxy_headers=False,
         access_log=False,
+        # A pending TLS handshake must not outlive the managed restart deadline.
+        timeout_graceful_shutdown=2 if args.stop_on_eof else None,
     ))
 
     if args.stop_on_eof:
