@@ -1,3 +1,4 @@
+# Diagnostic marker for a fresh GitHub Actions run.
 name: Comprobaciones
 
 on:
